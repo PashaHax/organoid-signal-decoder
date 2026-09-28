@@ -1,0 +1,15 @@
+numpy
+scipy
+pandas
+matplotlib
+torch
+scikit-learn
+spikeinterface
+h5py
+fastapi
+uvicorn
+pydantic
+python-multipart
+pytest
+httpx
+jupyter

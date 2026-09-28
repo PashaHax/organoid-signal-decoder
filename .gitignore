@@ -1,0 +1,24 @@
+# Data (never commit recordings)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Frontend
+node_modules/
+
+# Model artifacts / misc
+checkpoints/
+*.pt
+.DS_Store
+.env
