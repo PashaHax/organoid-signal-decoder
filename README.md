@@ -1,118 +1,150 @@
 # Organoid Signal Decoder
 
-A deep learning system that decodes raw electrophysiological signal from neural organoid recordings into classified activity patterns.
+A deep learning system that decodes raw electrophysiological signal from neural organoid multi-electrode array (MEA) recordings into classified activity patterns, built to work on **other labs' recordings**, not just the datasets it was trained on.
 
-Brain organoids grown on multi-electrode arrays (MEAs) produce dense, noisy, multi-channel voltage traces. This project turns those raw recordings into something interpretable: it filters the signal, detects spikes on every electrode, converts them into binned spike trains, and classifies short windows of network activity. The first target is binary, telling **stimulated** activity apart from **baseline** (spontaneous) activity, with the pipeline designed to extend to richer activity classes such as bursting regimes or stimulus identity.
+Brain organoids on MEAs produce dense, noisy, multi-channel voltage traces, and every lab records them differently: different hardware (3-electrode shell MEAs up to ~1000-electrode MaxWell HD-MEAs), sampling rates, units, and stimulation protocols. Most models trained on one lab's data break on the next. This project is designed for cross-dataset generalization from the start, so a researcher can upload their own recording, get standard activity metrics and decoded activity patterns, and fine-tune a small classifier on their own labels.
 
-## How it works
+> **Research use only.** This is a student research project. Outputs are not validated for clinical or diagnostic use.
+
+## Approach
 
 ```
-raw MEA file (.h5 / .mat)
-   │  src/data/loader.py         load traces → (channels, samples) + sampling rate
-   ▼
-bandpass 300–3000 Hz              isolate the spike band
-   │  src/data/preprocessing.py
-   ▼
-threshold spike detection         robust −5σ threshold per channel, 1 ms refractory
-   ▼
-binned spike trains               10 ms bins → (channels, bins)
-   ▼
-1 s windows                       (n_windows, channels, bins)
+recording (NWB / HDF5 / MAT, any electrode count, any sampling rate)
    │
-   ├──► hand-crafted features ──► sklearn baseline (logistic regression / random forest)
+   ▼  load + unit handling            src/data/loader.py, src/data/nwb_loader.py
+   ▼  bandpass 300-3000 Hz
+   ▼  stimulation artifact blanking   pulse times from the stim channel, blank -10 to +50 ms
+   ▼  threshold spike detection       noise-relative threshold per electrode
+   ▼  spike trains, fixed bin width   the shared format every dataset is converted to
    │
-   └──► 1D CNN (electrodes as input channels) ──► baseline vs stimulated
+   ├──► standard MEA metrics          firing rate, bursts, synchrony
+   ├──► channel-count-independent encoder, self-supervised pretraining on pooled data
+   │        └──► small task head, trainable on a user's own labels
+   └──► out-of-distribution check     warn when a recording looks unlike the training data
 ```
 
-Two model tracks run side by side on purpose. The **sklearn baseline** (`src/models/baseline.py`) uses interpretable features like firing rate, fraction of active electrodes, burstiness, and peak population rate. The **1D CNN** (`src/models/cnn.py`) learns directly from the spatiotemporal spike-train windows. If the CNN can't beat the baseline, that's a finding in itself.
+Key design decisions:
 
-A **FastAPI** service (`src/api/main.py`) exposes the pipeline: upload a recording to `/analyze` and get per-window predictions back. A React frontend will sit on top of it later.
+- **Harmonize at the spike-train level, not raw voltage.** Spike times are the one representation every dataset can produce, including ones that only publish spike-sorted units. Resampling becomes binning everything at the same width.
+- **Channel-count independence.** A per-electrode encoder plus pooling, so the same model accepts 3 or 1000 electrodes.
+- **Pretrain, then fine-tune.** Self-supervised pretraining on pooled unlabeled recordings, then a small head trained per task. The web app exposes that head so users can train on their own labels.
+- **Stimulation artifacts are handled explicitly.** Artifacts are blanked using the recorded stimulus waveform. The response after each pulse is kept, because it is real evoked activity (verified by waveform shape and cross-electrode timing; see `scripts/check_evoked.py`).
+
+## Evaluation
+
+Generalization is the claim, so evaluation is built to test it:
+
+1. **Leave-one-organoid-out:** all recordings from one organoid stay in the same fold. Windows from one recording are never split across train and test.
+2. **Leave-one-dataset-out:** during development, rotate which dataset is held out.
+3. **Fully held-out dataset:** never used for pretraining, model selection, or tuning. Only touched for the final report, with results reported **per organoid**.
+
+## Data
+
+Datasets, their roles in the split, versions, and known quirks are tracked in [`data/datasets.md`](data/datasets.md). Current plan:
+
+| Dataset | Role |
+|---|---|
+| KCL | Primary labeled training data |
+| DANDI:001336 (human organoids, shell MEA, electrical stimulation) | Held-out test set (candidate) |
+| DANDI:001603 (human + mouse organoids, MaxWell HD-MEA) | Pretraining, subset |
+
+Raw data is never committed. Each person downloads their own copy into `data/raw/` (gitignored).
 
 ## Setup
 
-Requires **Python 3.10-3.12** (3.12 recommended). Python 3.13+ is not supported yet because some spikeinterface dependencies have no prebuilt macOS builds for 3.14. macOS ships Python 3.9, which is too old, so install 3.12 from python.org first.
+Requires **Python 3.10–3.12** (3.12 recommended). Python 3.13+ is not supported yet because some spikeinterface dependencies have no prebuilt macOS builds for it. macOS ships Python 3.9, which is too old, so install 3.12 from python.org first.
 
 ```bash
-git clone <repo-url> organoid-signal-decoder
+git clone https://github.com/PashaHax/organoid-signal-decoder.git
 cd organoid-signal-decoder
 
 python3.12 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install --upgrade pip
 pip install -r requirements.txt
-```
 
-**PyTorch note:** the default `pip install torch` works on macOS (Apple Silicon uses the `mps` backend automatically). On a machine with an NVIDIA GPU, install the CUDA build first by following the selector at https://pytorch.org/get-started/locally/, then install the rest of the requirements. The training script picks CUDA, then MPS, then CPU.
-
-Verify everything works:
-
-```bash
 pytest
 ```
 
-The tests run on synthetic recordings, so they pass without any real data.
+On an NVIDIA GPU machine, install the CUDA build of PyTorch first (see pytorch.org), then the rest of the requirements. Training picks CUDA, then Apple MPS, then CPU.
 
 ## Usage
 
-**1. Add data.** Put raw recordings in `data/raw/`. Supported formats are HDF5 (`.h5`, `.hdf5`) and MATLAB (`.mat`, including v7.3). The loader looks for a trace array under common names (`data`, `traces`, `signal`, `raw`, `ChannelData`) and the sampling rate under `fs` / `sampling_rate`. If your files use a different layout, add the key names to `TRACE_KEYS` / `FS_KEYS` in `src/data/loader.py`, or pass `fs=` explicitly.
-
-**2. Explore.** Open the notebook to sanity check a recording:
+**Download data from DANDI.** Always list first to see file sizes. Downloads over 10 GB are refused unless you raise `--max-gb`.
 
 ```bash
-jupyter lab notebooks/01_explore_raw_data.ipynb
+python scripts/download_dandi.py 001336 --list
+python scripts/download_dandi.py 001336 --smallest 1
+python scripts/download_dandi.py 001336 --match sub-BO14 --max-gb 30
 ```
 
-**3. Preprocess.** Run each recording through `preprocess_recording()` and save the stacked windows plus labels as `data/processed/X.npy` (float32, `(n_windows, channels, bins)`) and `data/processed/y.npy` (int, `0 = baseline`, `1 = stimulated`).
+**Inspect a recording.** Prints series, units, stimulation times, noise levels, and spike rates with and without artifact blanking, and saves a plot to `data/processed/`.
 
-**4. Train.**
+```bash
+python scripts/first_look.py path/to/file.nwb
+python scripts/check_evoked.py path/to/file.nwb     # are post-stimulation spikes real or artifact?
+```
+
+**Train** (current baseline pipeline, expects `data/processed/X.npy` and `y.npy`):
 
 ```bash
 python -m src.training.train --epochs 20
 ```
 
-The best checkpoint by validation F1 is saved to `checkpoints/spike_cnn.pt`. Metrics are accuracy, macro F1, and the confusion matrix (`src/training/evaluate.py`).
-
-**5. Serve.**
+**Serve the API:**
 
 ```bash
 uvicorn src.api.main:app --reload
-curl -F "file=@data/raw/example.h5" http://127.0.0.1:8000/analyze
+# docs at http://127.0.0.1:8000/docs
 ```
-
-Interactive docs live at http://127.0.0.1:8000/docs. If no checkpoint exists yet, `/analyze` still returns recording metadata and window counts with an empty prediction list.
 
 ## Project structure
 
 ```
 organoid-signal-decoder/
-├── README.md
-├── requirements.txt
-├── .gitignore
 ├── src/
 │   ├── data/
-│   │   ├── loader.py          # load .h5/.mat MEA recordings into a Recording object
-│   │   └── preprocessing.py   # bandpass, spike detection, binning, windowing, features
+│   │   ├── loader.py          # .h5 / .mat recordings
+│   │   ├── nwb_loader.py      # NWB (DANDI): raw voltage or spike-sorted units, unit-aware
+│   │   └── preprocessing.py   # filtering, stim detection, artifact blanking, spikes, binning, features
 │   ├── models/
-│   │   ├── baseline.py        # logistic regression / random forest on hand-extracted features
-│   │   └── cnn.py             # PyTorch 1D CNN for spike-train classification
-│   ├── training/
-│   │   ├── train.py           # training loop
-│   │   └── evaluate.py        # accuracy, F1, confusion matrix
-│   └── api/
-│       └── main.py            # FastAPI app with /analyze and /health
+│   │   ├── baseline.py        # logistic regression / random forest on hand-crafted features
+│   │   └── cnn.py             # 1D CNN (fixed channel count; to be replaced, see roadmap)
+│   ├── training/              # training loop, metrics (accuracy, F1, confusion matrix)
+│   └── api/main.py            # FastAPI: /analyze, /health
+├── scripts/
+│   ├── download_dandi.py      # list / download NWB files from DANDI
+│   ├── first_look.py          # quick-look report + plot for one recording
+│   └── check_evoked.py        # evoked activity vs artifact check
 ├── data/
-│   ├── raw/                   # raw MEA files (gitignored)
-│   └── processed/             # preprocessed arrays (gitignored)
+│   ├── datasets.md            # dataset registry, split roles, known quirks
+│   ├── raw/                   # gitignored
+│   └── processed/             # gitignored
 ├── notebooks/
-│   └── 01_explore_raw_data.ipynb
 ├── tests/
-│   └── test_smoke.py          # end-to-end tests on synthetic data
 └── frontend/                  # React app (planned)
 ```
 
-## Known limitations and next steps
+## Status and roadmap
 
-- **Data leakage:** `train.py` currently uses a random window-level split. Windows from the same recording are highly correlated, so once there are multiple recordings or organoids, split by recording to get an honest validation score.
-- **Spike detection** is a simple threshold detector. For sorted single units, swap in a sorter through `spikeinterface`.
-- **Labels** currently come from how the recording was made (stimulated session vs. baseline session). Aligning labels to stimulus timestamps would allow finer-grained, event-locked classification.
-- **Frontend:** a React app for uploading recordings and visualizing rasters and predictions.
+**Done**
+- Project scaffold, tests, FastAPI skeleton
+- Loaders for HDF5, MAT, and NWB (raw voltage and spike-sorted units)
+- DANDI downloader and dataset registry
+- Stimulation event detection and artifact blanking, verified on DANDI:001336
+
+**Next**
+- Confirm evoked-response findings on a second organoid and stimulation level
+- Shared spike-train format and event-locked windowing across datasets
+- Load KCL into the same format
+- Noise-based amplitude normalization (declared units are not always reliable)
+
+**Later**
+- Channel-count-independent encoder and self-supervised pretraining
+- Leave-one-organoid-out and leave-one-dataset-out evaluation harness
+- Standard MEA metrics (firing rate, bursts, synchrony) and out-of-distribution warnings
+- React frontend with upload, metrics, and user fine-tuning
+
+## Team
+
+NYIT senior project, 2026–2027.
