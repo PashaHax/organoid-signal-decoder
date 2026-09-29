@@ -30,13 +30,13 @@ A **FastAPI** service (`src/api/main.py`) exposes the pipeline: upload a recordi
 
 ## Setup
 
-Requires Python 3.10+.
+Requires **Python 3.10-3.12** (3.12 recommended). Python 3.13+ is not supported yet because some spikeinterface dependencies have no prebuilt macOS builds for 3.14. macOS ships Python 3.9, which is too old, so install 3.12 from python.org first.
 
 ```bash
 git clone <repo-url> organoid-signal-decoder
 cd organoid-signal-decoder
 
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install --upgrade pip
 pip install -r requirements.txt
