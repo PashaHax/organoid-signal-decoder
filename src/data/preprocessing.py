@@ -15,14 +15,53 @@ def bandpass(traces: np.ndarray, fs: float, low: float = 300.0, high: float = 30
     return signal.sosfiltfilt(sos, traces, axis=-1).astype(np.float32)
 
 
-def detect_spikes(filtered: np.ndarray, fs: float, k: float = 5.0, refractory_ms: float = 1.0) -> list[np.ndarray]:
+def detect_stim_events(stim: np.ndarray, fs: float, rel_threshold: float = 0.5, merge_ms: float = 50.0) -> np.ndarray:
+    """Find stimulation onsets (seconds) from a stimulus waveform, e.g. an NWB ES_STIM series.
+
+    A sample counts as "stimulating" when |stim| on any channel exceeds rel_threshold * max|stim|.
+    Pulses closer than merge_ms are merged into one event (one biphasic pulse = one event).
+    """
+    mag = np.abs(np.atleast_2d(stim)).max(axis=0)
+    if mag.max() == 0:
+        return np.empty(0)
+    active = np.flatnonzero(mag > rel_threshold * mag.max())
+    gap = int(merge_ms * fs / 1000)
+    starts = active[np.concatenate(([True], np.diff(active) > gap))]
+    return starts / fs
+
+
+def artifact_mask(n_samples: int, fs: float, event_times_s, pre_ms: float = 10.0, post_ms: float = 50.0) -> np.ndarray:
+    """Boolean mask, True where samples fall inside [event - pre_ms, event + post_ms]."""
+    mask = np.zeros(n_samples, dtype=bool)
+    pre, post = int(pre_ms * fs / 1000), int(post_ms * fs / 1000)
+    for t in np.asarray(event_times_s):
+        i = int(t * fs)
+        mask[max(0, i - pre) : min(n_samples, i + post)] = True
+    return mask
+
+
+def detect_spikes(
+    filtered: np.ndarray,
+    fs: float,
+    k: float = 5.0,
+    refractory_ms: float = 1.0,
+    exclude: np.ndarray | None = None,
+) -> list[np.ndarray]:
     """Threshold-crossing spike detection per channel.
 
     Threshold = -k * sigma, with sigma estimated robustly as median(|x|) / 0.6745.
+    `exclude` is an optional boolean mask over samples (e.g. from artifact_mask): excluded
+    samples are ignored both when estimating sigma and when detecting crossings.
     Returns a list of spike sample indices, one array per channel.
     """
-    sigma = np.median(np.abs(filtered), axis=-1, keepdims=True) / 0.6745
+    if exclude is not None and exclude.any():
+        keep = ~exclude
+        sigma = np.median(np.abs(filtered[:, keep]), axis=-1, keepdims=True) / 0.6745
+    else:
+        sigma = np.median(np.abs(filtered), axis=-1, keepdims=True) / 0.6745
     below = filtered < -k * sigma
+    if exclude is not None:
+        below[:, exclude] = False
     refractory = max(1, int(refractory_ms * fs / 1000))
     spikes = []
     for ch in below:

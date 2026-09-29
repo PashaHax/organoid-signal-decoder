@@ -27,6 +27,7 @@ class Recording:
     fs: float
     channel_ids: list[int] = field(default_factory=list)
     source: str | None = None
+    unit: str = "uV"  # physical unit of `traces` after loading
 
     def __post_init__(self) -> None:
         if self.traces.ndim != 2:

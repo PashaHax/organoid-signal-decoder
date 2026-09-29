@@ -47,6 +47,37 @@ def _electrical_series(nwb) -> list[tuple[str, ElectricalSeries]]:
     return found
 
 
+# Scale factors to microvolts for the voltage units NWB files commonly declare.
+_TO_UV = {"volts": 1e6, "volt": 1e6, "v": 1e6, "millivolts": 1e3, "mv": 1e3,
+          "microvolts": 1.0, "uv": 1.0, "\u00b5v": 1.0}
+
+
+def _to_microvolts(es: ElectricalSeries) -> tuple[float, str]:
+    """Return (scale, unit) that turns stored values * conversion + offset into microvolts.
+
+    NWB says `unit` should be volts, but files in the wild disagree, and some series
+    (e.g. stimulation current) are not voltage at all. Unknown units are left unscaled.
+    """
+    raw = _declared_unit(es)
+    unit = raw.strip().lower()
+    if unit in _TO_UV:
+        return _TO_UV[unit], "uV"
+    return 1.0, raw or "unknown"
+
+
+def _declared_unit(es: ElectricalSeries) -> str:
+    """The unit string actually stored in the file.
+
+    pynwb reports ElectricalSeries.unit as "volts" no matter what the file says,
+    so read the attribute straight off the HDF5 dataset when we can.
+    """
+    attrs = getattr(es.data, "attrs", None)
+    if attrs is not None and "unit" in attrs:
+        u = attrs["unit"]
+        return u.decode() if isinstance(u, bytes) else str(u)
+    return es.unit or ""
+
+
 def _rate(es: ElectricalSeries) -> float:
     if es.rate is not None:
         return float(es.rate)
@@ -74,7 +105,17 @@ def inspect_nwb(path: str | Path) -> dict:
             n_samples, n_ch = es.data.shape[0], (es.data.shape[1] if es.data.ndim > 1 else 1)
             rate = _rate(es)
             info["electrical_series"].append(
-                {"name": name, "n_channels": n_ch, "rate_hz": rate, "duration_s": n_samples / rate}
+                {
+                    "name": name,
+                    "n_channels": n_ch,
+                    "rate_hz": rate,
+                    "duration_s": n_samples / rate,
+                    "unit": _declared_unit(es),
+                    "conversion": es.conversion,
+                    "offset": getattr(es, "offset", 0.0),
+                    "dtype": str(es.data.dtype),
+                    "description": es.description,
+                }
             )
     return info
 
@@ -100,9 +141,10 @@ def load_nwb_recording(
         data = es.data[i0:i1] if channels is None else es.data[i0:i1, sorted(channels)]
         conversion = es.conversion or 1.0
         offset = getattr(es, "offset", 0.0) or 0.0
-        traces = (np.asarray(data, dtype=np.float32) * conversion + offset).T * 1e6  # volts -> microvolts
+        scale, unit = _to_microvolts(es)
+        traces = ((np.asarray(data, dtype=np.float64) * conversion + offset) * scale).T.astype(np.float32)
         ch_ids = sorted(channels) if channels is not None else list(range(traces.shape[0]))
-    return Recording(traces=traces, fs=fs, channel_ids=ch_ids, source=str(path))
+    return Recording(traces=traces, fs=fs, channel_ids=ch_ids, source=str(path), unit=unit)
 
 
 def load_nwb_spikes(path: str | Path) -> SpikeTrains:
