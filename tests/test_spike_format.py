@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 
 import numpy as np
-from pynwb import NWBHDF5IO, NWBFile
+from pynwb import NWBHDF5IO, NWBFile, TimeSeries
 from pynwb.ecephys import ElectricalSeries
 from pynwb.file import Subject
 
@@ -31,6 +31,27 @@ def curated_file(path):
     with NWBHDF5IO(str(path), "w") as io:
         io.write(nwb)
     return path
+
+
+def binned_raster_file(path, n_bins=5000, n_units=6):
+    """001603 sub-MO1..MO9 style: no units table, a binned spike raster instead."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    nwb = _nwb(species="Mus musculus")
+    rng = np.random.default_rng(2)
+    data = (rng.random((n_bins, n_units)) < 0.02).astype(np.uint8)
+    ts = TimeSeries(
+        name="t_spk_mat",
+        data=data,
+        unit="1",
+        rate=1000.0,
+        starting_time=0.0,
+        description="Binned spike raster derived from `t_spk_mat`.",
+    )
+    mod = nwb.create_processing_module(name="curated_binning", description="binned spikes")
+    mod.add(ts)
+    with NWBHDF5IO(str(path), "w") as io:
+        io.write(nwb)
+    return path, data
 
 
 def raw_file(path, seconds=12.0, n_ch=4):
@@ -84,6 +105,20 @@ def test_from_curated_units(tmp_path):
     assert (rec.meta.dataset, rec.meta.subject) == ("001603", "sub-HO9")
     assert rec.n_units == 5 and rec.positions_um.shape == (5, 2)
     assert rec.meta.species == "Homo sapiens"
+
+
+def test_from_binned_raster(tmp_path):
+    f, data = binned_raster_file(tmp_path / "001603" / "sub-MO1" / "sub-MO1_ses-1.nwb")
+    rec = spike_recording_from_nwb(f)
+    assert rec.meta.source_kind == "curated_units_binned"
+    assert (rec.meta.dataset, rec.meta.subject) == ("001603", "sub-MO1")
+    assert rec.meta.species == "Mus musculus"
+    assert rec.n_units == data.shape[1]
+    assert rec.positions_um is None
+    assert np.isclose(rec.duration_s, data.shape[0] / 1000.0)
+    for c, st in enumerate(rec.spike_times):
+        assert st.size == data[:, c].sum()
+        assert np.allclose(st, np.flatnonzero(data[:, c]) / 1000.0)
 
 
 def test_from_raw_with_stim(tmp_path):

@@ -8,7 +8,7 @@ A SpikeRecording holds:
   * spike times (seconds) for each unit or electrode (ragged: counts differ)
   * optional x/y positions in micrometers
   * where it came from: dataset, subject (= organoid), session, species, age
-  * how spikes were obtained: "curated_units" or "threshold_detected"
+  * how spikes were obtained: "curated_units", "curated_units_binned", or "threshold_detected"
   * stimulation pulse times, if any
 
 Usage:
@@ -33,6 +33,7 @@ from src.data.preprocessing import bandpass, detect_spikes, detect_stim_events, 
 
 FORMAT_VERSION = 1
 STIM_SERIES_NAMES = ("ES_STIM", "stim", "stimulus")
+BINNED_RASTER_SERIES_NAME = "t_spk_mat"
 
 
 @dataclass
@@ -42,7 +43,7 @@ class RecordingMeta:
     session: str  # file stem
     species: str | None = None
     age: str | None = None
-    source_kind: str = "curated_units"  # or "threshold_detected"
+    source_kind: str = "curated_units"  # or "curated_units_binned", "threshold_detected"
     source_file: str | None = None
     fs_original: float | None = None  # sampling rate of the raw data, if known
     extra: dict = field(default_factory=dict)
@@ -136,6 +137,20 @@ def _ids_from_path(path: Path) -> tuple[str, str]:
     return dataset, subject
 
 
+def _binned_raster_from_nwb(nwb):
+    """Find a binned spike-raster TimeSeries stashed in a processing module.
+
+    Some 001603 mouse subjects (sub-MO1..MO9) ship no `units` table and no raw
+    voltage; instead they have a processing module with a `t_spk_mat` TimeSeries:
+    a (n_bins, n_units) binary array, 1 = at least one spike fell in that bin.
+    """
+    for mod in nwb.processing.values():
+        ts = mod.data_interfaces.get(BINNED_RASTER_SERIES_NAME)
+        if ts is not None:
+            return ts
+    return None
+
+
 def _positions_from_electrodes(es, n_ch: int) -> np.ndarray | None:
     try:
         df = es.electrodes.to_dataframe()
@@ -192,12 +207,30 @@ def spike_recording_from_nwb(
                 meta=RecordingMeta(dataset, subject, path.stem, species, age, "curated_units", str(path), None, extra),
             )
 
-        # Case 2: raw voltage -> threshold detection with stim artifact blanking.
+        # Case 2: no units table, but a binned spike raster (e.g. 001603 sub-MO1..MO9).
+        raster = _binned_raster_from_nwb(nwb)
+        if raster is not None:
+            data = np.asarray(raster.data[:])
+            rate = float(raster.rate) if raster.rate else _rate(raster)
+            start = float(raster.starting_time or 0.0)
+            spikes = [np.flatnonzero(data[:, c]) / rate + start for c in range(data.shape[1])]
+            duration = data.shape[0] / rate + start
+            extra["binned_raster_series"] = raster.name
+            extra["binned_raster_bin_width_s"] = 1.0 / rate
+            extra["duration_estimated_from_last_spike"] = False
+            return SpikeRecording(
+                spike_times=spikes,
+                duration_s=duration,
+                positions_um=None,
+                meta=RecordingMeta(dataset, subject, path.stem, species, age, "curated_units_binned", str(path), rate, extra),
+            )
+
+        # Case 3: raw voltage -> threshold detection with stim artifact blanking.
         series = dict(_electrical_series(nwb))
         stim_name = next((n for n in series if n in STIM_SERIES_NAMES), None)
         volt_names = [n for n in series if n != stim_name]
         if not volt_names:
-            raise ValueError(f"{path}: no units table and no raw voltage series")
+            raise ValueError(f"{path}: no units table, no binned raster, and no raw voltage series")
         es = max((series[n] for n in volt_names), key=lambda s: s.data.shape[1] if s.data.ndim > 1 else 1)
         fs = _rate(es)
         n_samples = es.data.shape[0]
