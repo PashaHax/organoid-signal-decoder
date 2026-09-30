@@ -36,6 +36,7 @@ Stack: Python 3.12 (3.13+ not supported: spikeinterface deps have no macOS wheel
 - 001336 declares `volts` but values look like mV. Spike detection is unaffected (noise-relative threshold). Don't trust declared units for amplitude features; normalize by noise.
 - Stim artifacts: blank 10 ms before to 50 ms after each pulse. Activity 50-500 ms after a pulse is **real evoked activity** (waveform r = 0.91-0.99 vs spontaneous; cross-electrode coincidence 0.06-0.16 vs 0.29 spontaneous). Verified on BO2 60 uA and BO14 5 uA. Some electrodes are silenced by stimulation (BO14 ch7).
 - 001603 positions are on the 17.5 um MaxWell electrode grid; median curated firing rate ~0.4 Hz.
+- 001603 mouse units fire ~18x faster than human units (median 3.85 Hz vs 0.21 Hz), consistent across HO/MO subjects, all percentiles, and both curated-unit loading paths (not a loader artifact). Human subjects are older in culture (up to P8M) than mouse (P45D) yet still fire slower, so this isn't an age/maturity artifact either — likely reflects the well-documented slower maturation of human iPSC-derived cortical cultures vs rodent ones. Cross-species rate normalization will matter for the model.
 
 ## Split rules
 
