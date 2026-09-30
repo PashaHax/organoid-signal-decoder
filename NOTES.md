@@ -1,0 +1,64 @@
+# NOTES.md
+
+Handoff notes for working in this repo. Read this first, then `README.md` and `data/datasets.md`.
+
+## Project
+
+NYIT senior project (group), due May 2027. A deep learning system that decodes neural organoid multi-electrode array (MEA) recordings into classified activity patterns, served as a web app for researchers. **The core goal is cross-dataset generalization:** the model must work on other labs' recordings, not just our training data.
+
+Stack: Python 3.12 (3.13+ not supported: spikeinterface deps have no macOS wheels), PyTorch, FastAPI, React (planned, `frontend/`). Dev machine: M1 Pro Mac. Venv at `.venv/`.
+
+## Git rules
+
+- Remote: `https://github.com/PashaHax/organoid-signal-decoder` (branch `main`).
+- Teammates work on branches and open PRs (see `docs/TASKS.md`). Don't push force to `main`.
+- Run `pytest -q` before committing.
+
+## Design decisions (settled)
+
+- **Harmonize at the spike-train level**, not raw voltage. Every recording is converted to `SpikeRecording` (`src/data/spike_format.py`) and cached as `.npz` under `data/processed/spikes/` with a `manifest.csv` (`scripts/build_spike_cache.py`).
+- **Model must be channel-count independent** (per-unit encoder + pooling). Electrode counts range from 3 to ~1000, even within one dataset (001336: BO2 has 3, BO14 has 16). The current `src/models/cnn.py` (fixed channel count) is a placeholder to be replaced.
+- **Plan:** self-supervised pretraining on pooled spike data, then a small task head users can fine-tune on their own labels in the web app.
+- **Public API accepts NWB only** (`src/api/validation.py`), with structured errors (`code`, `message`, `hint`). Internal loaders for `.h5`/`.mat` exist only for our own datasets.
+- Include: out-of-distribution warnings, standard MEA metrics (firing rate, bursts, synchrony), "research use only" notice.
+
+## Datasets (details in data/datasets.md)
+
+| Dataset | Role |
+|---|---|
+| KCL | Intended primary labeled training set. **Format, source and labels still unknown.** Ask the user before designing around it. |
+| DANDI:001336 v0.250911.2228 | Human organoids, shell MEA, 30 kHz, raw voltage + `ES_STIM` stimulus channel. **BO2, BO14 = development. SO1 = strict held-out, never open it** (enforced in `build_spike_cache.py`). |
+| DANDI:001603 v0.260923.0623 | MaxWell HD-MEA. Curated spike files (units with `x_pos`/`y_pos`) for every subject. Pretraining: HO1-HO8 (human) + MO1-MO14 (mouse), spike files only (~1.6 GB, downloaded). M#S# (mouse, likely slices) and PR (rat/mouse, prep unknown) reserved as out-of-distribution tests. Raw `_ecephys` files (~290 GB) not downloaded. |
+
+## Verified findings
+
+- 001336 declares `volts` but values look like mV. Spike detection is unaffected (noise-relative threshold). Don't trust declared units for amplitude features; normalize by noise.
+- Stim artifacts: blank 10 ms before to 50 ms after each pulse. Activity 50-500 ms after a pulse is **real evoked activity** (waveform r = 0.91-0.99 vs spontaneous; cross-electrode coincidence 0.06-0.16 vs 0.29 spontaneous). Verified on BO2 60 uA and BO14 5 uA. Some electrodes are silenced by stimulation (BO14 ch7).
+- 001603 positions are on the 17.5 um MaxWell electrode grid; median curated firing rate ~0.4 Hz.
+
+## Split rules
+
+1. Held-out data is only touched for the final report.
+2. Leave-one-organoid-out: all recordings from one organoid in the same fold; never split a recording across train/test.
+3. Leave-one-dataset-out during development.
+4. Report held-out results per organoid.
+
+## Current status / next steps
+
+1. Run `python scripts/build_spike_cache.py` on all downloaded data; check the summary table and fix any files that error.
+2. Event-locked window builder for 001336 (post-stim 50-500 ms vs matched spontaneous windows), tagged with subject IDs for splits.
+3. Channel-count-independent encoder + self-supervised pretraining on 001603.
+4. Get KCL details from the user.
+
+## Useful commands
+
+```bash
+source .venv/bin/activate
+pytest -q
+python scripts/download_dandi.py <id> --list
+python scripts/download_dandi.py 001603 --match sub-HO --exclude _ecephys --max-gb 2
+python scripts/first_look.py <file.nwb>        # quick-look plot + stim/spike stats
+python scripts/check_evoked.py <file.nwb>      # evoked vs artifact check
+python scripts/build_spike_cache.py            # convert all NWB -> shared spike format
+uvicorn src.api.main:app --reload
+```
