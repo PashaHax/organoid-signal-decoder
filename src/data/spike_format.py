@@ -20,6 +20,7 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -77,6 +78,12 @@ class SpikeRecording:
 
     def firing_rates(self) -> np.ndarray:
         return np.array([len(s) / self.duration_s for s in self.spike_times]) if self.duration_s else np.zeros(0)
+
+    def content_hash(self) -> str:
+        """Fingerprint of the spike trains only. 001603 uploads some recordings several times under different session names."""
+        counts = np.array([len(s) for s in self.spike_times], dtype=np.int64)
+        flat = np.concatenate(self.spike_times) if self.n_spikes else np.empty(0)
+        return hashlib.sha1(counts.tobytes() + flat.astype(np.float64).tobytes()).hexdigest()[:16]
 
     # ---- conversion ----------------------------------------------------------------
     def bin(self, bin_ms: float = 10.0, t_start: float = 0.0, t_stop: float | None = None) -> np.ndarray:

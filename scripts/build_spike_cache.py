@@ -85,6 +85,7 @@ def main() -> None:
             "median_rate_hz": round(float(np.median(rates)), 3) if len(rates) else 0.0,
             "has_positions": rec.positions_um is not None,
             "n_stim_events": len(rec.stim_times_s),
+            "content_hash": rec.content_hash(),
             "path": str(out),
         })
 
@@ -99,15 +100,21 @@ def main() -> None:
     print(f"\nconverted {n_new}, already had {n_skip}, errors {n_err}. Manifest: {manifest}")
     if not rows:
         return
-    print(f"\n{'dataset':8} {'species':16} {'subjects':>8} {'recordings':>10} {'units':>7} {'hours':>6} {'median Hz':>9}")
+    # Duplicate uploads (same spikes, different session name) are listed in the manifest but counted once here.
+    print(f"\n{'dataset':8} {'species':16} {'subjects':>8} {'recordings':>10} {'unique':>6} {'units':>7} {'hours':>6} "
+          f"{'median Hz':>9}")
     groups: dict = {}
     for r in rows:
-        g = groups.setdefault((r["dataset"], str(r["species"])), {"subj": set(), "n": 0, "units": 0, "sec": 0.0, "rates": []})
-        g["subj"].add(r["subject"]); g["n"] += 1; g["units"] += r["n_units"]
+        g = groups.setdefault((r["dataset"], str(r["species"])),
+                              {"subj": set(), "n": 0, "seen": set(), "units": 0, "sec": 0.0, "rates": []})
+        g["subj"].add(r["subject"]); g["n"] += 1
+        if r["content_hash"] in g["seen"]:
+            continue
+        g["seen"].add(r["content_hash"]); g["units"] += r["n_units"]
         g["sec"] += r["duration_s"]; g["rates"].append(r["median_rate_hz"])
     for (ds, sp), g in sorted(groups.items()):
-        print(f"{ds:8} {sp[:16]:16} {len(g['subj']):8} {g['n']:10} {g['units']:7} {g['sec'] / 3600:6.2f} "
-              f"{np.median(g['rates']):9.2f}")
+        print(f"{ds:8} {sp[:16]:16} {len(g['subj']):8} {g['n']:10} {len(g['seen']):6} {g['units']:7} "
+              f"{g['sec'] / 3600:6.2f} {np.median(g['rates']):9.2f}")
 
 
 if __name__ == "__main__":
