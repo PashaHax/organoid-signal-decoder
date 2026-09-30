@@ -1,4 +1,7 @@
-"""FastAPI service: upload an MEA recording, get back classified activity windows.
+"""FastAPI service: upload an NWB recording, get back activity metrics.
+
+The API accepts exactly one format, NWB. See src/api/validation.py for the checks
+and the error codes returned when an upload is rejected.
 
 Run:
     uvicorn src.api.main:app --reload
@@ -10,90 +13,118 @@ import os
 import tempfile
 from pathlib import Path
 
-import torch
-from fastapi import FastAPI, File, HTTPException, UploadFile
+import numpy as np
+from fastapi import FastAPI, File, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from src.data.loader import load_recording
-from src.data.preprocessing import preprocess_recording
-from src.models.cnn import SpikeCNN
-from src.training.evaluate import CLASS_NAMES
+from src.api.validation import CONVERSION_GUIDE, UploadRejected, check_extension, validate_nwb
+from src.data.nwb_loader import load_nwb_recording
+from src.data.preprocessing import artifact_mask, bandpass, detect_spikes, detect_stim_events
 
-ALLOWED_SUFFIXES = {".h5", ".hdf5", ".mat"}
-CHECKPOINT = Path(os.getenv("MODEL_CHECKPOINT", "checkpoints/spike_cnn.pt"))
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "2048"))
+MAX_ANALYZE_S = float(os.getenv("MAX_ANALYZE_S", "300"))  # analyze at most the first N seconds
+RESEARCH_NOTICE = "Research use only. Not validated for clinical or diagnostic use."
 
-app = FastAPI(title="Organoid Signal Decoder", version="0.1.0")
+app = FastAPI(title="Organoid Signal Decoder", version="0.2.0")
+
+# Let the local React dev server (frontend/) call the API. Tighten for deployment.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(","),
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 
-class WindowPrediction(BaseModel):
-    window: int
-    label: str
-    confidence: float
+@app.exception_handler(UploadRejected)
+async def _rejected(_: Request, exc: UploadRejected) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"error": exc.body})
+
+
+class ChannelMetrics(BaseModel):
+    channel: int
+    firing_rate_hz: float
+    n_spikes: int
 
 
 class AnalyzeResponse(BaseModel):
     filename: str
+    species: str | None
     n_channels: int
-    duration_s: float
     sampling_rate_hz: float
-    n_windows: int
-    model_loaded: bool
-    predictions: list[WindowPrediction]
-
-
-def load_model() -> SpikeCNN | None:
-    if not CHECKPOINT.exists():
-        return None
-    ckpt = torch.load(CHECKPOINT, map_location="cpu")
-    model = SpikeCNN(n_channels=ckpt["n_channels"])
-    model.load_state_dict(ckpt["state_dict"])
-    model.eval()
-    return model
+    duration_s: float
+    analyzed_s: float
+    n_stim_events: int
+    stim_times_s: list[float]
+    mean_firing_rate_hz: float
+    active_channels: int
+    channels: list[ChannelMetrics]
+    warnings: list[str]
+    notice: str = RESEARCH_NOTICE
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "model_checkpoint_found": CHECKPOINT.exists()}
+    return {"status": "ok", "accepted_formats": [".nwb"], "conversion_guide": CONVERSION_GUIDE}
 
 
 @app.post("/analyze", response_model=AnalyzeResponse)
-async def analyze(file: UploadFile = File(...), fs: float | None = None) -> AnalyzeResponse:
-    """Accept a raw recording (.h5/.mat), preprocess it, and classify each window.
+async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
+    """Validate an NWB upload, detect spikes (with stimulation artifacts blanked), return metrics."""
+    check_extension(file.filename)
 
-    `fs` (Hz) can be passed as a query param if the file doesn't store its sampling rate.
-    """
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in ALLOWED_SUFFIXES:
-        raise HTTPException(status_code=400, detail=f"Unsupported file type {suffix!r}")
-
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(await file.read())
+    with tempfile.NamedTemporaryFile(suffix=".nwb", delete=False) as tmp:
+        size = 0
+        while chunk := await file.read(8 * 1024 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD_MB * 1024 * 1024:
+                tmp.close()
+                Path(tmp.name).unlink(missing_ok=True)
+                raise UploadRejected(
+                    413, "file_too_large", f"Upload exceeds {MAX_UPLOAD_MB} MB.",
+                    "Upload a shorter recording or a subset of channels.",
+                )
+            tmp.write(chunk)
         tmp_path = Path(tmp.name)
+
     try:
-        rec = load_recording(tmp_path, fs=fs)
-    except (KeyError, ValueError, OSError) as e:
-        raise HTTPException(status_code=422, detail=f"Could not read recording: {e}") from e
+        v = validate_nwb(tmp_path)
+        analyzed_s = min(v.duration_s, MAX_ANALYZE_S)
+        warnings = list(v.warnings)
+        if analyzed_s < v.duration_s:
+            warnings.append(f"Only the first {analyzed_s:.0f} s of {v.duration_s:.0f} s were analyzed.")
+
+        rec = load_nwb_recording(tmp_path, series=v.voltage_series, duration_s=analyzed_s)
+        events = np.empty(0)
+        if v.stim_series:
+            stim = load_nwb_recording(tmp_path, series=v.stim_series, duration_s=analyzed_s)
+            events = detect_stim_events(stim.traces, stim.fs)
     finally:
         tmp_path.unlink(missing_ok=True)
 
-    windows = preprocess_recording(rec)
-    model = load_model()
-    predictions: list[WindowPrediction] = []
-    if model is not None and len(windows):
-        with torch.no_grad():
-            probs = torch.softmax(model(torch.from_numpy(windows)), dim=1)
-        conf, idx = probs.max(dim=1)
-        predictions = [
-            WindowPrediction(window=i, label=CLASS_NAMES[int(c)], confidence=float(p))
-            for i, (c, p) in enumerate(zip(idx, conf))
-        ]
+    filt = bandpass(rec.traces, rec.fs)
+    mask = artifact_mask(filt.shape[1], rec.fs, events)
+    spikes = detect_spikes(filt, rec.fs, exclude=mask)
+    dur = rec.duration_s
+    channels = [
+        ChannelMetrics(channel=int(ch), firing_rate_hz=round(len(sp) / dur, 3), n_spikes=int(len(sp)))
+        for ch, sp in zip(rec.channel_ids, spikes)
+    ]
+    rates = np.array([c.firing_rate_hz for c in channels])
 
     return AnalyzeResponse(
         filename=file.filename or "",
-        n_channels=rec.n_channels,
-        duration_s=rec.duration_s,
-        sampling_rate_hz=rec.fs,
-        n_windows=len(windows),
-        model_loaded=model is not None,
-        predictions=predictions,
+        species=v.species,
+        n_channels=v.n_channels,
+        sampling_rate_hz=v.rate_hz,
+        duration_s=round(v.duration_s, 3),
+        analyzed_s=round(analyzed_s, 3),
+        n_stim_events=len(events),
+        stim_times_s=[round(float(e), 4) for e in events],
+        mean_firing_rate_hz=round(float(rates.mean()), 3) if len(rates) else 0.0,
+        active_channels=int((rates >= 0.1).sum()),  # common MEA convention: >= 0.1 Hz counts as active
+        channels=channels,
+        warnings=warnings,
     )

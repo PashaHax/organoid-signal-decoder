@@ -3,9 +3,7 @@
 import h5py
 import numpy as np
 import torch
-from fastapi.testclient import TestClient
 
-from src.api.main import app
 from src.data.loader import load_recording
 from src.data.preprocessing import extract_features, preprocess_recording
 from src.models.baseline import build_baseline
@@ -45,12 +43,3 @@ def test_baseline_fits():
 def test_cnn_forward():
     out = SpikeCNN(n_channels=8)(torch.randn(4, 8, 100))
     assert out.shape == (4, 2)
-
-
-def test_analyze_endpoint(tmp_path):
-    path = synthetic_h5(tmp_path / "rec.h5")
-    with open(path, "rb") as f:
-        r = TestClient(app).post("/analyze", files={"file": ("rec.h5", f)})
-    assert r.status_code == 200
-    body = r.json()
-    assert body["n_channels"] == 8 and body["n_windows"] == 3
