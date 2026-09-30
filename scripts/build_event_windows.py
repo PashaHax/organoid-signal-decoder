@@ -80,10 +80,11 @@ def main() -> None:
         w.writeheader()
         w.writerows(rows)
 
-    print(f"{'subject':10} {'units':>5} {'pulses':>6} {'skipped':>7} {'evoked':>6} {'silent':>6} {'spont':>6} "
+    width = max(len(r["session"]) for r in rows)
+    print(f"{'session':{width}} {'units':>5} {'pulses':>6} {'skipped':>7} {'evoked':>6} {'silent':>6} {'spont':>6} "
           f"{'spikes/win evoked':>17} {'spont':>6}")
     for r in rows:
-        print(f"{r['subject']:10} {r['n_units']:5} {r['n_events']:6} {r['n_skipped']:7} {r['n_evoked']:6} "
+        print(f"{r['session']:{width}} {r['n_units']:5} {r['n_events']:6} {r['n_skipped']:7} {r['n_evoked']:6} "
               f"{r['n_evoked_silent']:6} {r['n_spontaneous']:6} {r['mean_spikes_evoked']:17} "
               f"{r['mean_spikes_spontaneous']:6}")
     print(f"\nManifest: {OUT / 'manifest.csv'}")

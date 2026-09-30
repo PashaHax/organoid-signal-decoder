@@ -7,8 +7,8 @@ Every dataset gets a row here before it touches training. The **role** column de
 | ID | Version | Species / prep | Array | Data level | Labels | Role | Status |
 |---|---|---|---|---|---|---|---|
 | KCL | TBD | TBD | TBD | TBD | TBD | primary: supervised training + leave-one-organoid-out | not downloaded |
-| DANDI:001336 | 0.250911.2228 (published) | human brain organoids: SO1, BO2, BO14 | shell MEA, 3-16 electrodes, 30 kHz | raw voltage (`ES`) + stimulus waveform (`ES_STIM`), no sorted units | PreStim / PostStim / Full sessions; stim 5-60 uA; exact pulse times from `ES_STIM` | **BO2, BO14: development. SO1: held-out test (do not open)** | BO2 (60 uA) and BO14 (5 uA) downloaded |
-| DANDI:001603 | 0.260923.0623 (published) | human organoids, mouse organoids, mouse (likely slices), rat + mouse `PR` subjects | MaxWell HD-MEA, ~20 kHz | curated spike files (spike times + `x_pos`/`y_pos`) for **every** subject; raw `_ecephys` files for most | none (spontaneous activity) | pretraining (spike files only) | 1 spike file downloaded (HO3) |
+| DANDI:001336 | 0.250911.2228 (published) | human brain organoids: SO1, BO2, BO14 | shell MEA, 3-16 electrodes, 30 kHz | raw voltage (`ES`) + stimulus waveform (`ES_STIM`), no sorted units | PreStim / PostStim / Full sessions; stim 5-60 uA; exact pulse times from `ES_STIM` | **BO2, BO14: development. SO1: held-out test (do not open)** | BO2: all 7 sessions (5-60 uA) downloaded. BO14: 5 uA only (other 6, ~20 GB, not yet) |
+| DANDI:001603 | 0.260923.0623 (published) | human organoids, mouse organoids, mouse (likely slices), rat + mouse `PR` subjects | MaxWell HD-MEA, ~20 kHz | curated spike files (spike times + `x_pos`/`y_pos`) for **every** subject; raw `_ecephys` files for most | none (spontaneous activity) | pretraining (spike files only) | HO1-HO8 + MO1-MO14 spike files downloaded (47 files); M#S#, PR and raw `_ecephys` not downloaded |
 
 ## DANDI:001603 breakdown
 
