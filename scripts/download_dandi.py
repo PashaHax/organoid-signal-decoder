@@ -7,6 +7,7 @@ Examples:
     python scripts/download_dandi.py 000732 --smallest 1
     python scripts/download_dandi.py 000732 --match sub-01
     python scripts/download_dandi.py 001603 --smallest 3 --max-gb 20
+    python scripts/download_dandi.py 001603 --match sub-HO --exclude _ecephys   # spike files only
 """
 
 from __future__ import annotations
@@ -35,13 +36,16 @@ def main() -> None:
     p.add_argument("--list", action="store_true", help="List .nwb files with sizes and exit")
     p.add_argument("--smallest", type=int, default=0, help="Download the N smallest .nwb files")
     p.add_argument("--match", default=None, help="Download files whose path contains this string")
+    p.add_argument("--exclude", action="append", default=[], help="Skip files whose path contains this string (repeatable)")
     p.add_argument("--max-gb", type=float, default=10.0, help="Refuse to download more than this total (default 10)")
     args = p.parse_args()
 
     with DandiAPIClient() as client:
         ds = client.get_dandiset(args.dandiset_id, args.version)
         assets = sorted(
-            (a for a in ds.get_assets() if a.path.endswith(".nwb")), key=lambda a: a.size
+            (a for a in ds.get_assets()
+             if a.path.endswith(".nwb") and not any(x in a.path for x in args.exclude)),
+            key=lambda a: a.size,
         )
         total = sum(a.size for a in assets)
         print(f"DANDI:{args.dandiset_id} (version {ds.version_id}): {len(assets)} NWB files, {fmt_size(total)} total\n")

@@ -1,35 +1,56 @@
 # Dataset registry
 
-Every dataset gets a row here before it touches training. The **role** column decides where it can appear in the split. A dataset marked `held-out` must never be used for pretraining, model selection, or threshold tuning.
+Every dataset gets a row here before it touches training. The **role** column decides where it can appear in the split. A held-out set must never be used for pretraining, model selection, or tuning.
 
 ## Active
 
 | ID | Version | Species / prep | Array | Data level | Labels | Role | Status |
 |---|---|---|---|---|---|---|---|
 | KCL | TBD | TBD | TBD | TBD | TBD | primary: supervised training + leave-one-organoid-out | not downloaded |
-| DANDI:001336 | 0.250911.2228 (published) | human brain organoids, 3 organoids (SO1, BO2, BO14) | shell MEA, 3 channels, 30 kHz | raw voltage (`ES`) + stimulus waveform (`ES_STIM`), no sorted units | PreStim / PostStim / Full sessions; stim current 5-60 uA; exact pulse times from `ES_STIM` | **held-out test set** (candidate) | 1 file downloaded (BO2, 60 uA) |
-| DANDI:001603 | TBD | human + mouse organoids and slices | MaxWell HD-MEA | TBD | TBD | pretraining (subset only; 111 files, 322 GB) | not downloaded |
+| DANDI:001336 | 0.250911.2228 (published) | human brain organoids: SO1, BO2, BO14 | shell MEA, 3-16 electrodes, 30 kHz | raw voltage (`ES`) + stimulus waveform (`ES_STIM`), no sorted units | PreStim / PostStim / Full sessions; stim 5-60 uA; exact pulse times from `ES_STIM` | **BO2, BO14: development. SO1: held-out test (do not open)** | BO2 (60 uA) and BO14 (5 uA) downloaded |
+| DANDI:001603 | 0.260923.0623 (published) | human organoids, mouse organoids, mouse (likely slices), rat + mouse `PR` subjects | MaxWell HD-MEA, ~20 kHz | curated spike files (spike times + `x_pos`/`y_pos`) for **every** subject; raw `_ecephys` files for most | none (spontaneous activity) | pretraining (spike files only) | 1 spike file downloaded (HO3) |
+
+## DANDI:001603 breakdown
+
+Spike files carry curated spike times plus electrode positions (multiples of the 17.5 um MaxWell pitch). Raw files (`_ecephys`, 2-28 GB each) are only needed to validate our own spike detection.
+
+| Group | Species | Subjects | Spike files | Spike size | Raw size | Plan |
+|---|---|---|---|---|---|---|
+| HO1-HO8 | human | 8 | 24 | ~0.64 GB | ~46 GB (HO1-HO4 only) | **pretraining** |
+| MO1-MO14 | mouse | 14 | 23 | ~1.1 GB | ~180 GB | **pretraining** |
+| M1S1-M3S2 | mouse | 6 | 6 | ~1.5 GB | ~100 GB | out-of-distribution test (probably slices, confirm) |
+| PR1-PR4 | rat | 4 | 4 | ~0.3 GB | none | out-of-distribution test (prep unknown, confirm) |
+| PR5-PR8 | mouse | 4 | 4 | ~0.95 GB | none | out-of-distribution test (prep unknown, confirm) |
+
+Download pretraining spike files only:
+
+```bash
+python scripts/download_dandi.py 001603 --match sub-HO --exclude _ecephys --max-gb 2
+python scripts/download_dandi.py 001603 --match sub-MO --exclude _ecephys --max-gb 2
+```
 
 ## Checked and set aside
 
 | ID | Why |
 |---|---|
 | DANDI:000732 | Does not exist on DANDI. The diazepam organoid-slice data (Sharf et al. 2022) may be on Dryad instead. |
-| DANDI:001268 | Embargoed (401, needs authorization). Revisit if it becomes public. |
-| DANDI:001132 | Human hippocampal slices, not organoids. Possible out-of-distribution test for the app's OOD warning. |
+| DANDI:001268 | Embargoed (401). Revisit if it becomes public. |
+| DANDI:001132 | Human hippocampal slices, not organoids. Possible out-of-distribution test. |
 | DANDI:000626 | Titled "Neural Organoid Ephys Trace", but the file is a macaque BMI session with no ephys. Unusable. |
-| DANDI:001850 | Draft version, mixed modalities (ephys+ophys, glutamate, simulation files), few subjects. Maybe a stress test later. |
+| DANDI:001850 | Draft version, mixed modalities (ephys+ophys, glutamate, simulation files), few subjects. |
 | DANDI:001374 | 1.5 TB. Too large for now. |
-| DANDI:001872 | Organoid MEA, 261 GB. Not inspected yet; possible second pretraining source. |
+| DANDI:001872 | Organoid MEA, 261 GB. Not inspected yet (team task 7). |
 
 ## Known quirks
 
-- **001336 amplitude scale:** the first file loaded as roughly +/-6,000,000 "uV" peak (stim artifacts) with the old loader, which assumed volts. Check the declared `unit` with `scripts/first_look.py` before trusting any amplitude-based feature.
-- **001336 stim artifacts:** each pulse causes a large artifact with a roughly 1-2 s slow recovery in the raw signal. Spike detection must blank around `ES_STIM` events (`artifact_mask`), otherwise artifacts get counted as spikes.
+- **001336 units:** files declare `volts`, but values look like millivolts (noise ~2,200 "uV", stim channel reads 0.06 for a 60 uA file). Spike detection is unaffected because thresholds are relative to each channel's noise. Normalize amplitudes by noise level; don't trust declared units.
+- **001336 stim artifacts:** blank 10 ms before to 50 ms after each `ES_STIM` pulse. The 50-500 ms after a pulse is real evoked activity, not artifact (waveforms match spontaneous spikes, r = 0.91-0.99; cross-electrode coincidence 0.06-0.16). Verified on BO2 (60 uA) and BO14 (5 uA).
+- **001336 electrode count varies by organoid:** BO2 has 3, BO14 has 16.
+- **001603 positions** are stored as `x_pos` / `y_pos` unit columns.
 
 ## Split rules
 
-1. **Held-out dataset:** the held-out set is only touched for the final report.
-2. **Leave-one-dataset-out:** during development, rotate which of the other datasets is held out.
+1. **Held-out:** 001336 `sub-SO1` is only touched for the final report. BO2 and BO14 were used to design preprocessing, so they are development data, not test data.
+2. **Leave-one-dataset-out:** during development, rotate which dataset is held out.
 3. **Leave-one-organoid-out:** within any dataset, all recordings from one organoid stay in the same fold. Never split windows from one recording across train and test.
 4. **Report per organoid:** held-out results are reported per organoid, not only as one average.
