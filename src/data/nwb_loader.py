@@ -157,7 +157,7 @@ def load_nwb_spikes(path: str | Path) -> SpikeTrains:
         spike_times = [np.asarray(units.get_unit_spike_times(i), dtype=np.float64) for i in range(len(units))]
         cols = set(units.colnames)
         positions = None
-        for xcol, ycol in (("x", "y"), ("rel_x", "rel_y"), ("location_x", "location_y")):
+        for xcol, ycol in (("x", "y"), ("x_pos", "y_pos"), ("rel_x", "rel_y"), ("location_x", "location_y")):
             if xcol in cols and ycol in cols:
                 positions = np.column_stack([units[xcol][:], units[ycol][:]]).astype(np.float32)
                 break
