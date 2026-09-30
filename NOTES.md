@@ -34,9 +34,10 @@ Stack: Python 3.12 (3.13+ not supported: spikeinterface deps have no macOS wheel
 ## Verified findings
 
 - 001336 declares `volts` but values look like mV. Spike detection is unaffected (noise-relative threshold). Don't trust declared units for amplitude features; normalize by noise.
-- Stim artifacts: blank 10 ms before to 50 ms after each pulse. Activity 50-500 ms after a pulse is **real evoked activity** (waveform r = 0.91-0.99 vs spontaneous; cross-electrode coincidence 0.06-0.16 vs 0.29 spontaneous). Verified on BO2 60 uA and BO14 5 uA. Some electrodes are silenced by stimulation (BO14 ch7).
+- Stim artifacts: blank 10 ms before to 50 ms after each pulse. Activity 50-500 ms after a pulse is **real evoked activity** (waveform r = 0.91-0.99 vs spontaneous; cross-electrode coincidence 0.06-0.16 vs 0.29 spontaneous). Verified on BO2 60 uA and BO14 5 uA. BO14 ch7 goes quiet during the recording, but before any stimulation (~6 spikes per 10 s from ~240 s, silent from ~320 s, first pulse at 330 s), so it is not evidence of stimulation silencing.
 - 001603 positions are on the 17.5 um MaxWell electrode grid; median curated firing rate ~0.4 Hz.
 - 001603 mouse units fire ~18x faster than human units (median 3.85 Hz vs 0.21 Hz), consistent across HO/MO subjects, all percentiles, and both curated-unit loading paths (not a loader artifact). Human subjects are older in culture (up to P8M) than mouse (P45D) yet still fire slower, so this isn't an age/maturity artifact either — likely reflects the well-documented slower maturation of human iPSC-derived cortical cultures vs rodent ones. Cross-species rate normalization will matter for the model.
+- 001336 BO14 switches between active and silent stretches lasting tens of seconds (active ~50-100 s, ~280-340 s, 450 s to end). From ~340 s to ~450 s every channel is silent: the raw voltage is normal noise (largest deflection ~4 sigma), so this is real silence, not dropout or missed detection. Pulses 2-4 (360, 390, 420 s) land in that stretch and evoke nothing; pulses 1 and 5 evoke 95 and 206 spikes. BO2 responds to all 3 pulses (71, 37, 24 spikes vs 0-3 in baseline windows). So only 5 of the 8 development pulses get a response.
 
 ## Split rules
 
@@ -48,7 +49,7 @@ Stack: Python 3.12 (3.13+ not supported: spikeinterface deps have no macOS wheel
 ## Current status / next steps
 
 1. ~~Run `python scripts/build_spike_cache.py` on all downloaded data; check the summary table and fix any files that error.~~ Done: all downloaded 001336/001603 files convert with 0 errors (49 recordings). sub-MO1..MO9 needed binned-raster support (`t_spk_mat`, no units table) added to `spike_recording_from_nwb`.
-2. Event-locked window builder for 001336 (post-stim 50-500 ms vs matched spontaneous windows), tagged with subject IDs for splits.
+2. ~~Event-locked window builder for 001336 (post-stim 50-500 ms vs matched spontaneous windows), tagged with subject IDs for splits.~~ Done: `src/data/windows.py` + `scripts/build_event_windows.py` -> `data/processed/windows/`. Matched windows come from the baseline just before each pulse (nearest first, never within 1 s before or 3 s after any pulse). Labels mean "followed a pulse", not "responded": 3 of BO14's 5 evoked windows are empty (see Verified findings). Only 8 pulses in the development data, so this is an evaluation probe, not enough for supervised training; more 001336 sessions would be needed for that.
 3. Channel-count-independent encoder + self-supervised pretraining on 001603. Note: mouse units fire ~18x faster than human units in 001603 (see Verified findings) — account for this in normalization/pretraining design.
 4. Get KCL details from the user.
 
@@ -62,5 +63,6 @@ python scripts/download_dandi.py 001603 --match sub-HO --exclude _ecephys --max-
 python scripts/first_look.py <file.nwb>        # quick-look plot + stim/spike stats
 python scripts/check_evoked.py <file.nwb>      # evoked vs artifact check
 python scripts/build_spike_cache.py            # convert all NWB -> shared spike format
+python scripts/build_event_windows.py          # 001336 evoked vs matched spontaneous windows
 uvicorn src.api.main:app --reload
 ```
