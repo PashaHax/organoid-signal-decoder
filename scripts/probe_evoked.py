@@ -50,20 +50,38 @@ def embed(model: SpikeEncoder, win: EventWindows) -> np.ndarray:
     return model.embed(counts, rate, unit_mask).numpy()
 
 
-def classifier():
-    return make_pipeline(StandardScaler(), LogisticRegression(class_weight="balanced", max_iter=5000))
+C_GRID = (1.0, 0.1, 0.01, 0.001)
+
+
+def classifier(C: float = 1.0):
+    return make_pipeline(StandardScaler(), LogisticRegression(C=C, class_weight="balanced", max_iter=5000))
+
+
+def fit(X, y, session):
+    """Logistic regression with its regularization picked by leave-one-session-out AUC on the training data only.
+
+    With ~20 positive windows and 64 embedding dims, a fixed C decides the result: at C=1 the
+    first encoder scored 0.30 on BO14, at C=0.01 it hit the 0.70 ceiling.
+    """
+    def inner_auc(C):
+        scores = np.zeros(len(y))
+        for s in np.unique(session):
+            test = session == s
+            scores[test] = classifier(C).fit(X[~test], y[~test]).predict_proba(X[test])[:, 1]
+        return roc_auc_score(y, scores)
+    return classifier(max(C_GRID, key=inner_auc)).fit(X, y)
 
 
 def auc_leave_one_session_out(X, y, session) -> float:
     scores = np.zeros(len(y))
     for s in np.unique(session):
         test = session == s
-        scores[test] = classifier().fit(X[~test], y[~test]).predict_proba(X[test])[:, 1]
+        scores[test] = fit(X[~test], y[~test], session[~test]).predict_proba(X[test])[:, 1]
     return roc_auc_score(y, scores)
 
 
-def auc_transfer(X, y, train, test) -> float:
-    return roc_auc_score(y[test], classifier().fit(X[train], y[train]).predict_proba(X[test])[:, 1])
+def auc_transfer(X, y, session, train, test) -> float:
+    return roc_auc_score(y[test], fit(X[train], y[train], session[train]).predict_proba(X[test])[:, 1])
 
 
 def main() -> None:
@@ -102,7 +120,7 @@ def main() -> None:
     print(f"{'features':20} {'BO2 leave-session-out AUC':>26} {'train BO2 -> test BO14 AUC':>27}")
     for name, X in feats.items():
         print(f"{name:20} {auc_leave_one_session_out(X[bo2], y[bo2], session[bo2]):26.3f} "
-              f"{auc_transfer(X, y, bo2, bo14):27.3f}")
+              f"{auc_transfer(X, y, session, bo2, bo14):27.3f}")
 
 
 if __name__ == "__main__":
