@@ -98,3 +98,12 @@ def test_from_raw_with_stim(tmp_path):
             assert not np.any((st >= t - 0.010) & (st < t + 0.050))
     rates = rec.firing_rates()
     assert np.all((rates > 1) & (rates < 6))  # ~3.3 Hz injected
+
+
+def test_nan_padded_spike_times_are_dropped():
+    rec = SpikeRecording(
+        spike_times=[np.array([0.1, np.nan, 0.5]), np.array([np.nan])],
+        duration_s=1.0,
+        meta=RecordingMeta("000000", "sub-A", "s1"),
+    )
+    assert rec.n_spikes == 2 and rec.spike_times[1].size == 0

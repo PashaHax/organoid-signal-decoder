@@ -57,7 +57,8 @@ class SpikeRecording:
     stim_times_s: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     def __post_init__(self) -> None:
-        self.spike_times = [np.sort(np.asarray(s, dtype=np.float64)) for s in self.spike_times]
+        # Some files pad spike-time arrays with NaN; drop anything non-finite.
+        self.spike_times = [np.sort(a[np.isfinite(a)]) for a in (np.asarray(s, dtype=np.float64) for s in self.spike_times)]
         self.stim_times_s = np.asarray(self.stim_times_s, dtype=np.float64)
         if self.positions_um is not None:
             self.positions_um = np.asarray(self.positions_um, dtype=np.float32)
@@ -174,6 +175,7 @@ def spike_recording_from_nwb(
         if nwb.units is not None and len(nwb.units) > 0:
             units = nwb.units
             spikes = [np.asarray(units.get_unit_spike_times(i), dtype=np.float64) for i in range(len(units))]
+            spikes = [a[np.isfinite(a)] for a in spikes]
             cols = set(units.colnames)
             pos = None
             for xcol, ycol in (("x", "y"), ("x_pos", "y_pos"), ("rel_x", "rel_y"), ("location_x", "location_y")):
