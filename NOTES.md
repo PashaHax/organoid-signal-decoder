@@ -1,6 +1,6 @@
 # NOTES.md
 
-Handoff notes for working in this repo. Read this first, then `README.md` and `data/datasets.md`.
+Context for working in this repo. Read this first, then `README.md` and `data/datasets.md`.
 
 ## Project
 
@@ -10,6 +10,7 @@ Stack: Python 3.12 (3.13+ not supported: spikeinterface deps have no macOS wheel
 
 ## Git rules
 
+- **Never add `Co-Authored-By` or any tool/session attribution lines to commits or PRs.** The repo owner does not want tooling listed as a contributor.
 - Remote: `https://github.com/PashaHax/organoid-signal-decoder` (branch `main`).
 - Teammates work on branches and open PRs (see `docs/TASKS.md`). Don't push force to `main`.
 - Run `pytest -q` before committing.
