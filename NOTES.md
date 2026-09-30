@@ -47,9 +47,9 @@ Stack: Python 3.12 (3.13+ not supported: spikeinterface deps have no macOS wheel
 
 ## Current status / next steps
 
-1. Run `python scripts/build_spike_cache.py` on all downloaded data; check the summary table and fix any files that error.
+1. ~~Run `python scripts/build_spike_cache.py` on all downloaded data; check the summary table and fix any files that error.~~ Done: all downloaded 001336/001603 files convert with 0 errors (49 recordings). sub-MO1..MO9 needed binned-raster support (`t_spk_mat`, no units table) added to `spike_recording_from_nwb`.
 2. Event-locked window builder for 001336 (post-stim 50-500 ms vs matched spontaneous windows), tagged with subject IDs for splits.
-3. Channel-count-independent encoder + self-supervised pretraining on 001603.
+3. Channel-count-independent encoder + self-supervised pretraining on 001603. Note: mouse units fire ~18x faster than human units in 001603 (see Verified findings) — account for this in normalization/pretraining design.
 4. Get KCL details from the user.
 
 ## Useful commands
