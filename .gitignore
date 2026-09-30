@@ -22,3 +22,6 @@ checkpoints/
 *.pt
 .DS_Store
 .env
+
+# Third-party code cloned locally (see NOTES.md)
+third_party/

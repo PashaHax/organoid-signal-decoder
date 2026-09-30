@@ -35,6 +35,26 @@ SKIP_SUBSTRINGS = ("_ecephys.nwb",)
 SKIP_EXCEPT_DATASETS = {"001336"}  # 001336 only has raw files, so convert them
 
 
+def manifest_row(rec: SpikeRecording, out: Path) -> dict:
+    rates = rec.firing_rates()
+    return {
+        "dataset": rec.meta.dataset,
+        "subject": rec.meta.subject,
+        "session": rec.meta.session,
+        "species": rec.meta.species,
+        "age": rec.meta.age,
+        "source_kind": rec.meta.source_kind,
+        "n_units": rec.n_units,
+        "n_spikes": rec.n_spikes,
+        "duration_s": round(rec.duration_s, 2),
+        "median_rate_hz": round(float(np.median(rates)), 3) if len(rates) else 0.0,
+        "has_positions": rec.positions_um is not None,
+        "n_stim_events": len(rec.stim_times_s),
+        "content_hash": rec.content_hash(),
+        "path": str(out),
+    }
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--dataset", action="append", help="Only these dataset IDs (repeatable)")
@@ -71,23 +91,13 @@ def main() -> None:
             print(f"  ERROR {f}: {type(e).__name__}: {e}")
             continue
 
-        rates = rec.firing_rates()
-        rows.append({
-            "dataset": dataset,
-            "subject": subject,
-            "session": rec.meta.session,
-            "species": rec.meta.species,
-            "age": rec.meta.age,
-            "source_kind": rec.meta.source_kind,
-            "n_units": rec.n_units,
-            "n_spikes": rec.n_spikes,
-            "duration_s": round(rec.duration_s, 2),
-            "median_rate_hz": round(float(np.median(rates)), 3) if len(rates) else 0.0,
-            "has_positions": rec.positions_um is not None,
-            "n_stim_events": len(rec.stim_times_s),
-            "content_hash": rec.content_hash(),
-            "path": str(out),
-        })
+        rows.append(manifest_row(rec, out))
+
+    # KCL wells come from Axion .raw files via build_kcl_cache.py (needs MATLAB, and the
+    # 2.9 GB raw files are deleted after conversion), so list them from their .npz files.
+    if not args.dataset or "kcl" in args.dataset:
+        for out in sorted((OUT / "kcl").rglob("*.npz")):
+            rows.append(manifest_row(SpikeRecording.load(out), out))
 
     OUT.mkdir(parents=True, exist_ok=True)
     manifest = OUT / "manifest.csv"
