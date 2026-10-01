@@ -33,7 +33,7 @@ HELD_OUT = {("001336", "sub-SO1")}
 # Raw files we don't convert by default (001603 ships curated spikes for these sessions).
 SKIP_SUBSTRINGS = ("_ecephys.nwb",)
 SKIP_EXCEPT_DATASETS = {"001336"}  # 001336 only has raw files, so convert them
-NPZ_DATASETS = ("kcl", "mossink2021")  # converted elsewhere; listed from data/processed/spikes/<ds>/
+NPZ_DATASETS = ("kcl", "mossink2021", "001872")  # converted elsewhere (001872: stream_dandi.py); listed from data/processed/spikes/<ds>/
 
 
 def manifest_row(rec: SpikeRecording, out: Path) -> dict:

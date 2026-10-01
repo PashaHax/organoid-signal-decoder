@@ -142,3 +142,18 @@ def test_nan_padded_spike_times_are_dropped():
         meta=RecordingMeta("000000", "sub-A", "s1"),
     )
     assert rec.n_spikes == 2 and rec.spike_times[1].size == 0
+
+
+def test_channel_blocks_cover_every_channel_once(tmp_path):
+    import h5py
+    from src.data.spike_format import _channel_blocks
+    x = np.arange(1000 * 150, dtype=np.uint16).reshape(1000, 150)
+    with h5py.File(tmp_path / "d.h5", "w") as f:
+        f.create_dataset("chunked", data=x, chunks=(100, 64), compression="gzip")
+        f.create_dataset("plain", data=x)
+        for name, widths in (("chunked", [64, 64, 22]), ("plain", [64, 64, 22])):
+            blocks = list(_channel_blocks(f[name]))
+            assert [b.shape[1] for b in blocks] == widths
+            assert np.array_equal(np.hstack(blocks), x)
+        small = list(_channel_blocks(f["plain"], max_bytes=1000 * 2 * 10))  # memory cap: 10 channels per block
+        assert all(b.shape[1] <= 10 for b in small) and np.array_equal(np.hstack(small), x)

@@ -158,6 +158,23 @@ def _binned_raster_from_nwb(nwb):
     return None
 
 
+def _channel_blocks(data, max_bytes: float = 1e9):
+    """Yield (n_samples, k) blocks of channels, k matching the file's chunk width when it has one.
+
+    Compressed NWB files (e.g. DANDI:001872, chunks of 64 channels) would otherwise be
+    decompressed once per channel; contiguous files just get a block size that fits in memory.
+    """
+    if data.ndim == 1:
+        yield np.asarray(data[:])[:, None]
+        return
+    n, n_ch = data.shape
+    chunks = getattr(data, "chunks", None)
+    fits = max(1, int(max_bytes // (n * data.dtype.itemsize)))
+    width = min(chunks[1], fits) if chunks else min(64, fits)
+    for c0 in range(0, n_ch, width):
+        yield np.asarray(data[:, c0 : c0 + width])
+
+
 def _positions_from_electrodes(es, n_ch: int) -> np.ndarray | None:
     try:
         df = es.electrodes.to_dataframe()
@@ -257,11 +274,11 @@ def spike_recording_from_nwb(
         offset = getattr(es, "offset", 0.0) or 0.0
         scale, _ = _to_microvolts(es)
         spikes = []
-        for c in range(n_ch):
-            col = es.data[:, c] if es.data.ndim > 1 else es.data[:]
-            trace = ((np.asarray(col, dtype=np.float64) * conversion + offset) * scale).astype(np.float32)[None, :]
-            idx = detect_spikes(bandpass(trace, fs), fs, k=k, exclude=mask)[0]
-            spikes.append(idx / fs)
+        for block in _channel_blocks(es.data):
+            for col in block.T:
+                trace = ((col.astype(np.float64) * conversion + offset) * scale).astype(np.float32)[None, :]
+                idx = detect_spikes(bandpass(trace, fs), fs, k=k, exclude=mask)[0]
+                spikes.append(idx / fs)
 
         extra.update({"voltage_series": es.name, "stim_series": stim_name, "threshold_k": k,
                       "blank_pre_ms": pre_ms, "blank_post_ms": post_ms})
