@@ -27,7 +27,7 @@ from sklearn.metrics import accuracy_score, balanced_accuracy_score
 from sklearn.pipeline import make_pipeline
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.data.kcl import load_kcl_wells, well_features  # noqa: E402
+from src.data.kcl import select_wells, well_features  # noqa: E402
 
 AXION_CSV = Path("data/raw/kcl/part1/Well_averages_developmenttimecourse_withNAP.csv")
 LABEL_COLUMNS = {"recording_filename_well", "plate_number", "batch", "age_DPD", "well_id", "cell_line"}
@@ -38,11 +38,12 @@ def axion_features(sessions: list[str]) -> np.ndarray:
         rows = {r["recording_filename_well"]: r for r in csv.DictReader(fh)}
     cols = [c for c in next(iter(rows.values())) if c not in LABEL_COLUMNS]
 
-    def num(v):
+    def num(v):  # text, NA and Inf (the table has some) all become missing
         try:
-            return float(v)
+            x = float(v)
         except (TypeError, ValueError):
             return np.nan
+        return x if np.isfinite(x) else np.nan
     X = np.array([[num(rows.get(s, {}).get(c)) for c in cols] for s in sessions])
     keep = ~np.isnan(X).all(0)  # drop text / empty columns
     return X[:, keep]
@@ -59,8 +60,7 @@ def main() -> None:
     p.add_argument("--include-treated", action="store_true")
     args = p.parse_args()
 
-    wells = [w for w in load_kcl_wells() if w.plate and w.dpd in args.days and w.cell_line
-             and (args.include_treated or not w.treated)]
+    wells = select_wells(args.days, args.include_treated)
     if not wells:
         sys.exit("no KCL wells in the spike cache yet (run build_kcl_cache.py, then build_spike_cache.py)")
     y = np.array([w.cell_line for w in wells])
@@ -81,7 +81,7 @@ def main() -> None:
         for b in sorted(set(batch[sel])):
             test, train = sel & (batch == b), sel & (batch != b)
             pred[test] = classifier().fit(X[train], y[train]).predict(X[test])
-            print(f"  hold out batch {b}: {test.sum():4d} wells, lines {sorted(set(y[test]))}, "
+            print(f"  hold out batch {b}: {test.sum():4d} wells, lines {sorted(map(str, set(y[test])))}, "
                   f"accuracy {accuracy_score(y[test], pred[test]):.2f}, "
                   f"balanced {balanced_accuracy_score(y[test], pred[test]):.2f}")
         print(f"  all folds: accuracy {accuracy_score(y[sel], pred[sel].astype(str)):.2f}, balanced "

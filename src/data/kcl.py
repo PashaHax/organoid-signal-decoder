@@ -23,6 +23,7 @@ import numpy as np
 from src.data.spike_format import SpikeRecording
 
 MANIFEST = Path("data/processed/spikes/manifest.csv")
+PUBLISHED = Path("data/raw/kcl/part1/Well_averages_developmenttimecourse_withNAP.csv")
 ACTIVE_HZ = 5 / 60  # Axion's definition of an active electrode: >= 5 spikes per minute
 
 FEATURES = (
@@ -67,6 +68,25 @@ def load_kcl_wells(manifest: Path = MANIFEST) -> list[KCLWell]:
             out.append(KCLWell(r["path"], r["subject"], r["session"], e.get("cell_line"), e.get("batch"),
                                int(e["dpd"]), e.get("plate"), e.get("condition")))
     return out
+
+
+def published_sessions(path: Path = PUBLISHED) -> set[str]:
+    """Wells that appear in the authors' published well averages (some recorded wells don't)."""
+    with open(path) as fh:
+        return {r["recording_filename_well"] for r in csv.DictReader(fh)}
+
+
+def select_wells(days=(6, 15, 22, 29), include_treated: bool = False, published_only: bool = True,
+                 manifest: Path = MANIFEST) -> list[KCLWell]:
+    """Development-plate wells with a cell line, on the given days; untreated only unless asked.
+
+    By default only wells the authors kept in their published well averages, so our numbers
+    compare with theirs. The baseline and the neural network both use this, so they score
+    exactly the same wells.
+    """
+    keep = published_sessions() if published_only else None
+    return [w for w in load_kcl_wells(manifest) if w.plate and w.cell_line and w.dpd in days
+            and (include_treated or not w.treated) and (keep is None or w.session in keep)]
 
 
 def burst_fraction(st: np.ndarray, max_isi: float = 0.1, min_spikes: int = 5) -> float:

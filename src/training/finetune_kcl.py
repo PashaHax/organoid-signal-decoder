@@ -1,0 +1,203 @@
+"""Train the spike encoder to classify KCL wells by cell line, leave-one-batch-out.
+
+For each held-out batch: start from the pretrained encoder (or random weights), put a
+linear head on its pooled embedding, and train on random windows from the other batches'
+wells, with every cell line sampled equally often. A test well is predicted by averaging
+logits over all its non-overlapping windows. Same wells and folds as
+scripts/kcl_baseline.py, so the two are directly comparable.
+
+Usage:
+    python -m src.training.finetune_kcl                     # pretrained init, full fine-tune
+    python -m src.training.finetune_kcl --init scratch      # same model, random weights
+    python -m src.training.finetune_kcl --freeze            # only pooling + head train
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+from sklearn.metrics import accuracy_score, balanced_accuracy_score
+from torch import nn
+
+from src.data.kcl import KCLWell, select_wells
+from src.data.pretrain import recording_rates
+from src.models.spike_encoder import SpikeEncoder
+from src.training.pretrain import load_encoder
+from src.training.train import get_device
+
+BIN_MS = 10.0
+RESULTS = Path("data/processed/kcl/results")
+
+
+@dataclass
+class WellData:
+    counts: np.ndarray  # (n_units, n_bins) uint8, 10 ms bins
+    rate: np.ndarray  # (n_units,) mean count per bin over the whole recording
+    pos: np.ndarray  # (n_units, 2) um; zeros if unknown
+    has_pos: bool
+    label: int
+    well: KCLWell
+
+
+def load_well_data(wells: list[KCLWell], classes: list[str]) -> list[WellData]:
+    out = []
+    for w in wells:
+        rec = w.load()
+        out.append(WellData(
+            counts=np.minimum(rec.bin(BIN_MS), 255).astype(np.uint8),
+            rate=recording_rates(rec, BIN_MS),
+            pos=rec.positions_um if rec.positions_um is not None else np.zeros((rec.n_units, 2), np.float32),
+            has_pos=rec.positions_um is not None,
+            label=classes.index(w.cell_line),
+            well=w,
+        ))
+    return out
+
+
+def stack(items: list[tuple[WellData, int]], n_bins: int, device) -> dict[str, torch.Tensor]:
+    """Windows (well, start bin) -> padded batch tensors."""
+    U = max(d.counts.shape[0] for d, _ in items)
+    B = len(items)
+    t = {"counts": np.zeros((B, U, n_bins), np.float32), "rate": np.ones((B, U), np.float32),
+         "pos": np.zeros((B, U, 2), np.float32), "unit_mask": np.zeros((B, U), bool),
+         "has_pos": np.zeros(B, bool)}
+    for b, (d, t0) in enumerate(items):
+        n = d.counts.shape[0]
+        t["counts"][b, :n] = d.counts[:, t0 : t0 + n_bins]
+        t["rate"][b, :n], t["pos"][b, :n] = d.rate, d.pos
+        t["unit_mask"][b, :n], t["has_pos"][b] = True, d.has_pos
+    return {k: torch.from_numpy(v).to(device) for k, v in t.items()}
+
+
+class WellClassifier(nn.Module):
+    def __init__(self, encoder: SpikeEncoder, n_classes: int, dropout: float = 0.2) -> None:
+        super().__init__()
+        self.encoder = encoder
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(encoder.config["d"], n_classes))
+
+    def forward(self, t: dict) -> torch.Tensor:
+        return self.head(self.encoder.embed(t["counts"], t["rate"], t["unit_mask"], t["pos"], t["has_pos"]))
+
+
+@torch.no_grad()
+def predict_wells(model: WellClassifier, data: list[WellData], n_bins: int, device, batch_size: int = 64) -> np.ndarray:
+    """Mean logits over every non-overlapping window of each well: (n_wells, n_classes)."""
+    model.eval()
+    out = []
+    for d in data:
+        starts = range(0, d.counts.shape[1] - n_bins + 1, n_bins)
+        logits = [model(stack([(d, s) for s in chunk], n_bins, device)).cpu()
+                  for chunk in (list(starts)[i : i + batch_size] for i in range(0, len(starts), batch_size))]
+        out.append(torch.cat(logits).mean(0).numpy())
+    model.train()
+    return np.stack(out)
+
+
+def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device) -> WellClassifier:
+    if init == "pretrained":
+        encoder, _ = load_encoder(ckpt, device)
+    else:
+        config = torch.load(ckpt, map_location="cpu", weights_only=False)["config"] if ckpt.exists() else {}
+        encoder = SpikeEncoder(**config).to(device)
+    if freeze:  # linear probe: only the (untrained-by-pretraining) pooling and the head learn
+        for name, p in encoder.named_parameters():
+            p.requires_grad = name.startswith("pool.")
+    return WellClassifier(encoder, n_classes).to(device)
+
+
+def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClassifier:
+    torch.manual_seed(args.seed)
+    rng = np.random.default_rng(args.seed)
+    model = make_model(args.init, args.ckpt, n_classes, args.freeze, device)
+    params = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.01)
+    warmup = max(1, args.steps // 10)
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: min(1.0, (s + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * min(s / args.steps, 1.0))))
+    labels = np.array([d.label for d in train])
+    by_class = [np.flatnonzero(labels == c) for c in range(n_classes) if (labels == c).any()]
+    loss_fn = nn.CrossEntropyLoss()
+    running = 0.0
+    for step in range(1, args.steps + 1):
+        items = []
+        for _ in range(args.batch_size):  # equal weight per cell line, then a random well and window
+            d = train[rng.choice(by_class[rng.integers(len(by_class))])]
+            items.append((d, int(rng.integers(0, d.counts.shape[1] - args.n_bins + 1))))
+        t = stack(items, args.n_bins, device)
+        y = torch.tensor([d.label for d, _ in items], device=device)
+        loss = loss_fn(model(t), y)
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(params, 1.0)
+        opt.step()
+        sched.step()
+        running += loss.item()
+        if step % args.log_every == 0:
+            print(f"    step {step:5d} | loss {running / args.log_every:.3f}", flush=True)
+            running = 0.0
+    return model
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--init", choices=["pretrained", "scratch"], default="pretrained")
+    p.add_argument("--ckpt", type=Path, default=Path("checkpoints/spike_encoder.pt"))
+    p.add_argument("--freeze", action="store_true", help="Train only pooling + head (linear probe)")
+    p.add_argument("--days", nargs="+", type=int, default=[6, 15, 22, 29])
+    p.add_argument("--include-treated", action="store_true")
+    p.add_argument("--n-bins", type=int, default=500, help="Window length in 10 ms bins (500 = 5 s)")
+    p.add_argument("--steps", type=int, default=2000)
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--log-every", type=int, default=250)
+    p.add_argument("--seed", type=int, default=0)
+    args = p.parse_args()
+
+    device = get_device()
+    wells = select_wells(args.days, args.include_treated)
+    classes = sorted({w.cell_line for w in wells})
+    data = load_well_data(wells, classes)
+    y = np.array([d.label for d in data])
+    batch = np.array([d.well.batch for d in data])
+    dpd = np.array([d.well.dpd for d in data])
+    print(f"{len(data)} wells, classes {classes}, batches {sorted(set(batch))}, device {device}, "
+          f"init {args.init}{' (frozen)' if args.freeze else ''}")
+
+    pred = np.full(len(data), -1)
+    t0 = time.time()
+    for b in sorted(set(batch)):
+        test, train = np.flatnonzero(batch == b), np.flatnonzero(batch != b)
+        if len({y[i] for i in train}) < 2:
+            print(f"  batch {b}: skipped, training batches have fewer than 2 cell lines")
+            continue
+        print(f"  hold out batch {b}: train {len(train)} wells, test {len(test)}", flush=True)
+        model = train_fold([data[i] for i in train], len(classes), args, device)
+        logits = predict_wells(model, [data[i] for i in test], args.n_bins, device)
+        allowed = sorted({y[i] for i in train})  # can only predict lines it was trained on
+        pred[test] = np.array(allowed)[logits[:, allowed].argmax(1)]
+        print(f"  batch {b}: accuracy {accuracy_score(y[test], pred[test]):.2f}, "
+              f"balanced {balanced_accuracy_score(y[test], pred[test]):.2f} ({time.time() - t0:.0f} s)", flush=True)
+
+    done = pred >= 0
+    result = {"args": {k: str(v) for k, v in vars(args).items()}, "classes": classes,
+              "accuracy": float(accuracy_score(y[done], pred[done])),
+              "balanced_accuracy": float(balanced_accuracy_score(y[done], pred[done])),
+              "by_day": {int(d): float(accuracy_score(y[done & (dpd == d)], pred[done & (dpd == d)]))
+                         for d in sorted(set(dpd[done]))}}
+    print(f"all folds: accuracy {result['accuracy']:.2f}, balanced {result['balanced_accuracy']:.2f} "
+          f"(chance ~{1 / len(classes):.2f}); by day {result['by_day']}")
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    name = f"finetune_{args.init}{'_frozen' if args.freeze else ''}_seed{args.seed}.json"
+    (RESULTS / name).write_text(json.dumps(result, indent=1))
+    print(f"saved {RESULTS / name}")
+
+
+if __name__ == "__main__":
+    main()

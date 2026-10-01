@@ -60,7 +60,17 @@ Stack: Python 3.12 (3.13+ not supported: spikeinterface deps have no macOS wheel
    - 001336 evoked vs spontaneous probe (ROC AUC, logistic regression with C picked by inner leave-session-out CV on training data only): BO2 leave-session-out: spike count 0.91, random-weight encoder 0.94, pretrained 0.91. Train BO2 -> test BO14: all 0.70, which is the ceiling (3 of BO14's 5 evoked windows are empty and tie with empty baseline windows). **This probe can't tell pretrained from untrained features or from a spike count: too easy and too small.** A better downstream test is needed (ideally KCL labels).
    - Pitfall found on the way: with a fixed C=1 (21 positives vs 64 dims) the pretrained encoder scored 0.30 on BO14 and looked broken; at C=0.01 it hits the ceiling. Always tune regularization inside the training folds for these tiny probes.
    - Real but not pretraining-specific: in both the pretrained and the random encoder, BO14's two responses sit closer to BO2's baseline centroid than to its evoked one. Candidate cause: rate normalization (BO14's responding electrodes have high recording-average rates, so a burst looks modest relative to them); untested. How units are pooled (attention, mean, max, mean+max) made no difference. Note `SpikeEncoder.pool` is not trained by pretraining; it only learns during fine-tuning.
-4. ~~Get KCL details from the user.~~ Found (see Datasets). Reader + converter done and validated on one plate. Next: decide which files to pull (all 48 = ~138 GB, more than the free disk, so download -> convert -> delete one at a time), and the split unit. Subject is currently plate+well (`AP2_A1`, same culture at every day); wells of the same cell line and batch come from the same organoids, so leave-one-organoid-out is really leave-one-batch/line-out here.
+4. ~~Get KCL details from the user.~~ Found (see Datasets). Reader + converter done and validated. All 48 plates are being streamed with `build_kcl_cache.py --figshare` (download -> MD5 -> convert -> delete, resumes interrupted downloads; progress in `data/processed/kcl/figshare_run.log`, finished plates in `data/processed/kcl/converted/`).
+5. KCL cell-line classification, **leave-one-batch-out** (each line+batch sits on one plate, batches 1 and 2 have all six lines, so held-out plates are unseen but their lines aren't). Wells: days 6-29, untreated, and only wells in the authors' published averages (`select_wells`). Baseline: `scripts/kcl_baseline.py` (9 activity features from our spikes, and the authors' published Axion/MEA-NAP features as a reference). Network: `python -m src.training.finetune_kcl` (pretrained encoder + linear head, 5 s windows, wells predicted by averaging all windows). Both written and smoke-tested on the first 16 plates; real numbers need all plates (AP4-AP8 hold H1, 272XX, 59XY).
+
+### Training on another machine (e.g. the RTX 4070 laptop)
+
+Don't redo the downloads or KCL conversion there (needs MATLAB, takes hours). Copy the processed data instead.
+1. Install Python 3.12 and git; `git clone https://github.com/PashaHax/organoid-signal-decoder` and make a `.venv`.
+2. Install PyTorch with CUDA first (pick the CUDA build on pytorch.org), then `pip install -r requirements.txt`. Check with `python -c "import torch; print(torch.cuda.is_available())"`.
+3. From the Mac, copy into the same paths: `data/processed/spikes/` (all spike files + `manifest.csv`), `data/raw/kcl/part1/` (KCL labels and published averages, 2 MB), `checkpoints/spike_encoder.pt`.
+4. **Don't run `build_spike_cache.py` there**: without the raw NWB files it would rewrite the manifest without 001336/001603. Use the copied manifest.
+5. `pytest -q`, then `python scripts/kcl_baseline.py` and `python -m src.training.finetune_kcl` (uses the GPU automatically).
 
 ## Useful commands
 
@@ -78,5 +88,8 @@ python scripts/probe_evoked.py                 # do pretrained embeddings separa
 git clone https://github.com/axionbio/AxionFileLoader third_party/AxionFileLoader   # once; needs MATLAB
 python scripts/build_kcl_cache.py              # KCL .raw in data/raw/kcl/raw/ -> one spike file per well
 python scripts/check_axion_reader.py FILE.raw  # Python reader vs Axion's MATLAB loader
+python scripts/build_kcl_cache.py --figshare   # stream all 48 KCL plates (resumable)
+python scripts/kcl_baseline.py                 # cell line from activity features, leave-one-batch-out
+python -m src.training.finetune_kcl            # same task with the pretrained encoder
 uvicorn src.api.main:app --reload
 ```
