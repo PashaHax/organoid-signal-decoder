@@ -125,26 +125,51 @@ def figshare_files() -> list[dict]:
 
 
 def download(f: dict, attempts: int = 3) -> Path:
-    """Download one figshare file into RAW, checking size and MD5. Retries on failure."""
+    """Download one figshare file into RAW, checking size and MD5.
+
+    A cut connection (e.g. the laptop sleeping) leaves a .part file; the next attempt
+    resumes it with an HTTP Range request instead of starting over. Gives up after
+    `attempts` tries in a row that add no bytes, or when the finished file fails its MD5.
+    """
     dest = RAW / f["name"]
     if dest.exists() and dest.stat().st_size == f["size"]:
         return dest
     RAW.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".part")
-    for attempt in range(1, attempts + 1):
-        h = hashlib.md5()
+    stalled = 0
+    while stalled < attempts:
+        have = tmp.stat().st_size if tmp.exists() else 0
+        if have > f["size"]:
+            tmp.unlink()
+            have = 0
         try:
-            with urllib.request.urlopen(f["download_url"], timeout=120, context=SSL) as r, open(tmp, "wb") as out:
-                while chunk := r.read(1 << 22):
-                    out.write(chunk)
-                    h.update(chunk)
-            if tmp.stat().st_size == f["size"] and h.hexdigest() == f["computed_md5"]:
-                return tmp.rename(dest)
-            print(f"  {f['name']}: size/MD5 mismatch (attempt {attempt}/{attempts})", flush=True)
+            if have < f["size"]:
+                req = urllib.request.Request(f["download_url"], headers={"Range": f"bytes={have}-"} if have else {})
+                with urllib.request.urlopen(req, timeout=120, context=SSL) as r:
+                    if have and r.status != 206:  # server ignored the range: start over
+                        have = 0
+                    with open(tmp, "ab" if have else "wb") as out:
+                        while chunk := r.read(1 << 22):
+                            out.write(chunk)
         except OSError as e:
-            print(f"  {f['name']}: download failed (attempt {attempt}/{attempts}): {e}", flush=True)
-        time.sleep(10 * attempt)
-    tmp.unlink(missing_ok=True)
+            print(f"  {f['name']}: connection lost at {tmp.stat().st_size if tmp.exists() else 0:,} "
+                  f"of {f['size']:,} bytes: {e}", flush=True)
+        size = tmp.stat().st_size if tmp.exists() else 0
+        if size == f["size"]:
+            h = hashlib.md5()
+            with open(tmp, "rb") as fh:
+                while chunk := fh.read(1 << 24):
+                    h.update(chunk)
+            if h.hexdigest() == f["computed_md5"]:
+                return tmp.rename(dest)
+            print(f"  {f['name']}: complete but MD5 mismatch, starting over", flush=True)
+            tmp.unlink()
+            size = 0
+        stalled = 0 if size > have else stalled + 1
+        if size < f["size"]:
+            print(f"  {f['name']}: have {size:,} of {f['size']:,} bytes, resuming "
+                  f"(no-progress tries {stalled}/{attempts})", flush=True)
+        time.sleep(10 * (stalled + 1))
     raise RuntimeError(f"could not download {f['name']}")
 
 
