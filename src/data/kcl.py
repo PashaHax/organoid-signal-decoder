@@ -90,6 +90,49 @@ def within_one_step(y_true, y_pred, levels) -> float:
     return float(np.mean([abs(rank[a] - rank[b]) <= 1 for a, b in zip(y_true, y_pred)]))
 
 
+EARLY_DAYS = frozenset({6, 15})  # younger half; 22 and 29 are the older half
+
+
+def age_metrics(true_days, proba, days, subjects) -> dict:
+    """All age measures, fixed before any network results (2026-10-01). Headline: balanced_accuracy.
+
+    proba: (n, len(days)) class probabilities over `days` (sorted). The expected day
+    (probability-weighted) gives a continuous age score for ordering and error in days.
+      balanced_accuracy  exact day, averaged over days (chance 1/len(days))
+      within_one_step    right day or a neighbouring one
+      early_late         balanced accuracy of younger (6, 15) vs older (22, 29)
+      ordering           same-well pairs from different days ranked in the right order (ties = 0.5)
+      mae_days           mean |expected day - true day|
+    """
+    from sklearn.metrics import balanced_accuracy_score
+    true_days, proba, days = np.asarray(true_days), np.asarray(proba, float), np.asarray(sorted(days))
+    pred = days[proba.argmax(1)]
+    score = proba @ days
+    early_true, early_pred = np.isin(true_days, list(EARLY_DAYS)), np.isin(pred, list(EARLY_DAYS))
+    agree, pairs = 0.0, 0
+    by_well: dict = {}
+    for i, s in enumerate(subjects):
+        by_well.setdefault(s, []).append(i)
+    for idx in by_well.values():
+        for a in range(len(idx)):
+            for b in range(a + 1, len(idx)):
+                i, j = idx[a], idx[b]
+                if true_days[i] == true_days[j]:
+                    continue
+                pairs += 1
+                d_true, d_score = np.sign(true_days[i] - true_days[j]), np.sign(score[i] - score[j])
+                agree += 1.0 if d_score == d_true else 0.5 if d_score == 0 else 0.0
+    return {
+        "balanced_accuracy": float(balanced_accuracy_score(true_days, pred)),
+        "within_one_step": within_one_step(true_days, pred, days),
+        "early_late": float(balanced_accuracy_score(early_true, early_pred)),
+        "ordering": agree / pairs if pairs else float("nan"),
+        "mae_days": float(np.mean(np.abs(score - true_days))),
+        "n_wells": int(len(true_days)),
+        "n_pairs": pairs,
+    }
+
+
 def published_sessions(path: Path = PUBLISHED) -> set[str]:
     """Wells that appear in the authors' published well averages (some recorded wells don't)."""
     with open(path) as fh:

@@ -56,3 +56,21 @@ def test_batch_folds_keep_the_final_test_out():
     allb = np.array(["1", "2", "3", "3"])
     (name, test), = batch_folds(allb, final_test=True)
     assert "final" in name and test.tolist() == [False, False, True, True]  # train on 1-2, test on 3 once
+
+
+def test_age_metrics():
+    from src.data.kcl import age_metrics
+    days = [6, 15, 22, 29]
+    eye = np.eye(4)
+    # perfect predictions for one well tracked over all four days
+    m = age_metrics([6, 15, 22, 29], eye, days, ["w1"] * 4)
+    assert m["balanced_accuracy"] == m["within_one_step"] == m["early_late"] == m["ordering"] == 1.0
+    assert m["mae_days"] == 0 and m["n_pairs"] == 6
+    # every prediction one day late: exact 0, within one 1, ordering still perfect
+    shifted = np.roll(eye, 1, axis=1)
+    shifted[3] = eye[3]  # day 29 can't go later
+    m = age_metrics([6, 15, 22, 29], shifted, days, ["w1"] * 4)
+    assert m["within_one_step"] == 1.0 and m["balanced_accuracy"] == 0.25 and m["ordering"] == 5.5 / 6
+    # reversed order is all wrong; pairs only count within a well
+    m = age_metrics([6, 29, 6, 29], eye[[3, 0, 3, 0]], days, ["a", "a", "b", "b"])
+    assert m["ordering"] == 0.0 and m["n_pairs"] == 2 and m["early_late"] == 0.0
