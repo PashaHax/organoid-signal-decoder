@@ -35,9 +35,9 @@ Key design decisions:
 
 Generalization is the claim, so evaluation is built to test it:
 
-1. **Hold out whole organoid groups:** all recordings from one organoid stay in the same fold. For the KCL dataset this means **leave-one-batch-out**: each held-out batch's plates are never seen in training (every cell line and day in them is).
+1. **Hold out whole organoid groups:** all recordings from one organoid stay in the same fold. For the KCL dataset this means **leave-one-batch-out** over batches 1 and 2 during development.
 2. **Leave-one-dataset-out:** during development, rotate which dataset is held out.
-3. **Fully held-out data:** DANDI:001336 organoid SO1 is never used for pretraining, model selection, or tuning (enforced in code). Only touched for the final report, with results reported **per organoid**.
+3. **Fully held-out data, used once at the end:** KCL batch 3 (3 plates that share nothing with the other batches) and DANDI:001336 organoid SO1. Both are excluded in code from training, tuning, model selection, and pretraining. Results are reported **per organoid**.
 4. **Baselines first:** every network result is compared against a random forest on hand-made activity features, scored on exactly the same wells and folds.
 
 ## Data
@@ -56,7 +56,7 @@ Raw data is never committed. Each person downloads their own copy into `data/raw
 
 - **Conversion is validated against vendor software.** Our Python reader for Axion `.raw` files returns exactly the same samples as Axion's official loader, and our per-well spike counts track the KCL authors' published counts (correlation of log counts 0.91-0.996 per plate on days 15-37; 0.81-0.96 on the very quiet day-6 plates).
 - **Cell line can't be predicted on an unseen batch** (balanced accuracy 0.13-0.14, chance 0.17), with our features or the authors' 83 published features. Batch effects outweigh cell-line differences.
-- **Developmental age can:** on unseen batches, 0.42 balanced accuracy over days 6/15/22/29 (chance 0.25), and within one time point 77-79% of the time, stable across random seeds. **This is the score the network has to beat.**
+- **Developmental age can:** on unseen batches, about 0.39 balanced accuracy over days 6/15/22/29 (chance 0.25; development batches 1-2, stable across seeds), within one time point about 75% of the time. **This is the score the network has to beat.**
 - **Pretraining learns real structure:** on organoids it never saw, the encoder predicts hidden spikes better than each unit's average rate (+0.86 bits per spike) and better than a population-activity baseline (+0.15). After ~1000 steps it starts memorising the 001603 training organoids, so the best checkpoint is kept; adding KCL to pretraining is the planned fix.
 
 ## Setup

@@ -31,7 +31,7 @@ from sklearn.metrics import accuracy_score, balanced_accuracy_score
 from sklearn.pipeline import make_pipeline
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.data.kcl import TASKS, select_wells, task_label, well_features, within_one_step  # noqa: E402
+from src.data.kcl import TASKS, batch_folds, select_wells, task_label, well_features, within_one_step  # noqa: E402
 
 AXION_CSV = Path("data/raw/kcl/part1/Well_averages_developmenttimecourse_withNAP.csv")
 LABEL_COLUMNS = {"recording_filename_well", "plate_number", "batch", "age_DPD", "well_id", "cell_line"}
@@ -64,9 +64,13 @@ def main() -> None:
     p.add_argument("--days", nargs="+", type=int, default=[6, 15, 22, 29])
     p.add_argument("--include-treated", action="store_true")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--final-test", action="store_true",
+                   help="Train on batches 1-2, test on reserved batch 3. Use once, for the final report.")
     args = p.parse_args()
 
-    wells = select_wells(args.days, args.include_treated)
+    wells = select_wells(args.days, args.include_treated, final_test=args.final_test)
+    if args.final_test:
+        print("*** FINAL TEST: scoring the reserved batch. Don't tune anything on this result. ***")
     if not wells:
         sys.exit("no KCL wells in the spike cache yet (run build_kcl_cache.py, then build_spike_cache.py)")
     y = np.array([task_label(w, args.task) for w in wells])
@@ -83,10 +87,9 @@ def main() -> None:
     for name, X in feats.items():
         pred = np.empty_like(y)
         print(f"\n{name} features ({X.shape[1]}):")
-        for b in sorted(set(batch)):
-            test = batch == b
+        for fold, test in batch_folds(batch, args.final_test):
             pred[test] = classifier(args.seed).fit(X[~test], y[~test]).predict(X[test])
-            print(f"  hold out batch {b}: {test.sum():4d} wells, accuracy {accuracy_score(y[test], pred[test]):.2f}, "
+            print(f"  test {fold}: {test.sum():4d} wells, accuracy {accuracy_score(y[test], pred[test]):.2f}, "
                   f"balanced {balanced_accuracy_score(y[test], pred[test]):.2f}")
         extra = (f", within one time point {within_one_step(y, pred, levels):.2f}" if args.task == "age" else "")
         print(f"  all folds: accuracy {accuracy_score(y, pred):.2f}, balanced {balanced_accuracy_score(y, pred):.2f} "

@@ -26,7 +26,7 @@ import torch
 from sklearn.metrics import accuracy_score, balanced_accuracy_score
 from torch import nn
 
-from src.data.kcl import TASKS, KCLWell, select_wells, task_label, within_one_step
+from src.data.kcl import TASKS, KCLWell, batch_folds, select_wells, task_label, within_one_step
 from src.data.pretrain import recording_rates
 from src.models.spike_encoder import SpikeEncoder
 from src.training.pretrain import load_encoder
@@ -166,12 +166,16 @@ def main() -> None:
     p.add_argument("--log-every", type=int, default=250)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--results-dir", type=Path, default=RESULTS)
+    p.add_argument("--final-test", action="store_true",
+                   help="Train on batches 1-2, test on reserved batch 3. Use once, for the final report.")
     p.add_argument("--max-eval-windows", type=int, default=None,
                    help="Score only this many windows per test well (quick checks; default all)")
     args = p.parse_args()
 
     device = get_device()
-    wells = select_wells(args.days, args.include_treated)
+    wells = select_wells(args.days, args.include_treated, final_test=args.final_test)
+    if args.final_test:
+        print("*** FINAL TEST: scoring the reserved batch. Don't tune anything on this result. ***")
     classes = sorted({task_label(w, args.task) for w in wells})
     data = load_well_data(wells, classes, args.task)
     y = np.array([d.label for d in data])
@@ -182,18 +186,18 @@ def main() -> None:
 
     pred = np.full(len(data), -1)
     t0 = time.time()
-    for b in sorted(set(batch)):
-        test, train = np.flatnonzero(batch == b), np.flatnonzero(batch != b)
+    for fold, mask in batch_folds(batch, args.final_test):
+        test, train = np.flatnonzero(mask), np.flatnonzero(~mask)
         if len({y[i] for i in train}) < 2:
-            print(f"  batch {b}: skipped, training batches have fewer than 2 cell lines")
+            print(f"  {fold}: skipped, training data has fewer than 2 classes")
             continue
-        print(f"  hold out batch {b}: train {len(train)} wells, test {len(test)}", flush=True)
+        print(f"  test {fold}: train {len(train)} wells, test {len(test)}", flush=True)
         model = train_fold([data[i] for i in train], len(classes), args, device)
         logits = predict_wells(model, [data[i] for i in test], args.n_bins, device,
                                max_windows=args.max_eval_windows)
         allowed = sorted({y[i] for i in train})  # can only predict lines it was trained on
         pred[test] = np.array(allowed)[logits[:, allowed].argmax(1)]
-        print(f"  batch {b}: accuracy {accuracy_score(y[test], pred[test]):.2f}, "
+        print(f"  {fold}: accuracy {accuracy_score(y[test], pred[test]):.2f}, "
               f"balanced {balanced_accuracy_score(y[test], pred[test]):.2f} ({time.time() - t0:.0f} s)", flush=True)
 
     done = pred >= 0

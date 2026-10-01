@@ -44,3 +44,15 @@ def test_within_one_step_uses_every_level():
     assert within_one_step([6, 29], [22, 6], days) == 0.0
     # 22 never appears in the results, but 15 -> 29 is still two steps, not one
     assert within_one_step([15], [29], days) == 0.0
+
+
+def test_batch_folds_keep_the_final_test_out():
+    from src.data.kcl import FINAL_TEST_BATCHES, batch_folds
+    assert FINAL_TEST_BATCHES == {"3"}
+    dev = np.array(["1", "1", "2", "2"])
+    folds = batch_folds(dev)
+    assert [name for name, _ in folds] == ["batch 1", "batch 2"]
+    assert [m.tolist() for _, m in folds] == [[True, True, False, False], [False, False, True, True]]
+    allb = np.array(["1", "2", "3", "3"])
+    (name, test), = batch_folds(allb, final_test=True)
+    assert "final" in name and test.tolist() == [False, False, True, True]  # train on 1-2, test on 3 once

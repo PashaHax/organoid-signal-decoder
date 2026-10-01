@@ -96,17 +96,40 @@ def published_sessions(path: Path = PUBLISHED) -> set[str]:
         return {r["recording_filename_well"] for r in csv.DictReader(fh)}
 
 
+# Reserved for the final evaluation (decided 2026-10-01, before any network results on KCL).
+# Batch 3's plates (AP8, AP41, AP42) hold nothing else, so it is a clean unseen-batch test.
+# Don't use it for model selection, tuning, or pretraining; evaluate on it once, at the end.
+FINAL_TEST_BATCHES = frozenset({"3"})
+
+
 def select_wells(days=(6, 15, 22, 29), include_treated: bool = False, published_only: bool = True,
-                 manifest: Path = MANIFEST) -> list[KCLWell]:
+                 final_test: bool = False, manifest: Path = MANIFEST) -> list[KCLWell]:
     """Development-plate wells with a cell line, on the given days; untreated only unless asked.
 
+    Without final_test, the reserved batches are left out entirely. With it, they are
+    included so the caller can train on the rest and test on them (see batch_folds).
     By default only wells the authors kept in their published well averages, so our numbers
     compare with theirs. The baseline and the neural network both use this, so they score
     exactly the same wells.
     """
     keep = published_sessions() if published_only else None
     return [w for w in load_kcl_wells(manifest) if w.plate and w.cell_line and w.dpd in days
-            and (include_treated or not w.treated) and (keep is None or w.session in keep)]
+            and (include_treated or not w.treated) and (keep is None or w.session in keep)
+            and (final_test or w.batch not in FINAL_TEST_BATCHES)]
+
+
+def batch_folds(batch: np.ndarray, final_test: bool = False) -> list[tuple[str, np.ndarray]]:
+    """(name, test mask) pairs; everything not in the test mask is training data.
+
+    Development: leave one development batch out. Final: train on all development
+    batches and test on the reserved ones, once. Note that plates AP2 and AP4 hold wells
+    from both batch 1 and batch 2, so development folds share some plates; batch 3 doesn't.
+    """
+    batch = np.asarray(batch)
+    if final_test:
+        return [(f"final test (batch {', '.join(sorted(FINAL_TEST_BATCHES))})",
+                 np.isin(batch, list(FINAL_TEST_BATCHES)))]
+    return [(f"batch {b}", batch == b) for b in sorted(set(batch))]
 
 
 def burst_fraction(st: np.ndarray, max_isi: float = 0.1, min_spikes: int = 5) -> float:
