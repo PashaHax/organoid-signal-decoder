@@ -34,6 +34,12 @@ def test_predict_wells_averages_every_window():
         model.eval()
         manual = torch.stack([model(stack([(d, s)], 500, "cpu"))[0] for s in range(0, 3000, 500)]).mean(0)
     assert np.allclose(logits[0], manual.numpy(), atol=1e-5)
+    # quick-check mode: first and last of the 6 windows only
+    two = predict_wells(model, [d], 500, "cpu", max_windows=2)
+    model.eval()  # predict_wells hands the model back in training mode
+    with torch.no_grad():
+        ends = torch.stack([model(stack([(d, s)], 500, "cpu"))[0] for s in (0, 2500)]).mean(0)
+    assert np.allclose(two[0], ends.numpy(), atol=1e-5)
 
 
 def test_learns_bursty_vs_steady_wells(tmp_path):

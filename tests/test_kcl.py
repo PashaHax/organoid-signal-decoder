@@ -35,3 +35,12 @@ def test_synchronous_network_bursts_are_detected():
     assert fs["synchrony"] > 0.8 > 0.2 > fi["synchrony"]
     assert np.isclose(fs["log_network_bursts"], np.log1p(12))  # 12 bursts per minute
     assert fs["pop_fano"] > 10 * fi["pop_fano"] and fs["burst_fraction"] > 0.9
+
+
+def test_within_one_step_uses_every_level():
+    from src.data.kcl import within_one_step
+    days = [6, 15, 22, 29]
+    assert within_one_step([6, 15, 22, 29], [15, 22, 29, 22], days) == 1.0
+    assert within_one_step([6, 29], [22, 6], days) == 0.0
+    # 22 never appears in the results, but 15 -> 29 is still two steps, not one
+    assert within_one_step([15], [29], days) == 0.0

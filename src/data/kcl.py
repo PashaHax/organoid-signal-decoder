@@ -70,6 +70,26 @@ def load_kcl_wells(manifest: Path = MANIFEST) -> list[KCLWell]:
     return out
 
 
+TASKS = ("age", "cell_line")  # age = days post dissociation (main task); cell line doesn't transfer across batches
+
+
+def task_label(w: KCLWell, task: str):
+    if task == "age":
+        return w.dpd
+    if task == "cell_line":
+        return w.cell_line
+    raise ValueError(f"unknown task {task!r}, use one of {TASKS}")
+
+
+def within_one_step(y_true, y_pred, levels) -> float:
+    """For ordered labels (days): fraction predicted at the right time point or a neighbouring one.
+
+    `levels` is every possible label in order, so a day missing from the results still counts as a step.
+    """
+    rank = {v: i for i, v in enumerate(sorted(levels))}
+    return float(np.mean([abs(rank[a] - rank[b]) <= 1 for a, b in zip(y_true, y_pred)]))
+
+
 def published_sessions(path: Path = PUBLISHED) -> set[str]:
     """Wells that appear in the authors' published well averages (some recorded wells don't)."""
     with open(path) as fh:

@@ -1,4 +1,4 @@
-"""Train the spike encoder to classify KCL wells by cell line, leave-one-batch-out.
+"""Train the spike encoder on a KCL well-level task (developmental age by default), leave-one-batch-out.
 
 For each held-out batch: start from the pretrained encoder (or random weights), put a
 linear head on its pooled embedding, and train on random windows from the other batches'
@@ -26,7 +26,7 @@ import torch
 from sklearn.metrics import accuracy_score, balanced_accuracy_score
 from torch import nn
 
-from src.data.kcl import KCLWell, select_wells
+from src.data.kcl import TASKS, KCLWell, select_wells, task_label, within_one_step
 from src.data.pretrain import recording_rates
 from src.models.spike_encoder import SpikeEncoder
 from src.training.pretrain import load_encoder
@@ -46,7 +46,7 @@ class WellData:
     well: KCLWell
 
 
-def load_well_data(wells: list[KCLWell], classes: list[str]) -> list[WellData]:
+def load_well_data(wells: list[KCLWell], classes: list, task: str) -> list[WellData]:
     out = []
     for w in wells:
         rec = w.load()
@@ -55,7 +55,7 @@ def load_well_data(wells: list[KCLWell], classes: list[str]) -> list[WellData]:
             rate=recording_rates(rec, BIN_MS),
             pos=rec.positions_um if rec.positions_um is not None else np.zeros((rec.n_units, 2), np.float32),
             has_pos=rec.positions_um is not None,
-            label=classes.index(w.cell_line),
+            label=classes.index(task_label(w, task)),
             well=w,
         ))
     return out
@@ -87,12 +87,18 @@ class WellClassifier(nn.Module):
 
 
 @torch.no_grad()
-def predict_wells(model: WellClassifier, data: list[WellData], n_bins: int, device, batch_size: int = 64) -> np.ndarray:
-    """Mean logits over every non-overlapping window of each well: (n_wells, n_classes)."""
+def predict_wells(model: WellClassifier, data: list[WellData], n_bins: int, device, batch_size: int = 64,
+                  max_windows: int | None = None) -> np.ndarray:
+    """Mean logits over the non-overlapping windows of each well: (n_wells, n_classes).
+
+    All windows by default; max_windows keeps that many, evenly spaced (for quick checks only).
+    """
     model.eval()
     out = []
     for d in data:
-        starts = range(0, d.counts.shape[1] - n_bins + 1, n_bins)
+        starts = list(range(0, d.counts.shape[1] - n_bins + 1, n_bins))
+        if max_windows and len(starts) > max_windows:
+            starts = [starts[i] for i in np.linspace(0, len(starts) - 1, max_windows).round().astype(int)]
         logits = [model(stack([(d, s) for s in chunk], n_bins, device)).cpu()
                   for chunk in (list(starts)[i : i + batch_size] for i in range(0, len(starts), batch_size))]
         out.append(torch.cat(logits).mean(0).numpy())
@@ -147,6 +153,7 @@ def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClass
 
 def main() -> None:
     p = argparse.ArgumentParser()
+    p.add_argument("--task", choices=TASKS, default="age", help="age = days post dissociation (main task)")
     p.add_argument("--init", choices=["pretrained", "scratch"], default="pretrained")
     p.add_argument("--ckpt", type=Path, default=Path("checkpoints/spike_encoder.pt"))
     p.add_argument("--freeze", action="store_true", help="Train only pooling + head (linear probe)")
@@ -158,16 +165,19 @@ def main() -> None:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--log-every", type=int, default=250)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--results-dir", type=Path, default=RESULTS)
+    p.add_argument("--max-eval-windows", type=int, default=None,
+                   help="Score only this many windows per test well (quick checks; default all)")
     args = p.parse_args()
 
     device = get_device()
     wells = select_wells(args.days, args.include_treated)
-    classes = sorted({w.cell_line for w in wells})
-    data = load_well_data(wells, classes)
+    classes = sorted({task_label(w, args.task) for w in wells})
+    data = load_well_data(wells, classes, args.task)
     y = np.array([d.label for d in data])
     batch = np.array([d.well.batch for d in data])
     dpd = np.array([d.well.dpd for d in data])
-    print(f"{len(data)} wells, classes {classes}, batches {sorted(set(batch))}, device {device}, "
+    print(f"task {args.task}: {len(data)} wells, classes {classes}, batches {sorted(set(batch))}, device {device}, "
           f"init {args.init}{' (frozen)' if args.freeze else ''}")
 
     pred = np.full(len(data), -1)
@@ -179,7 +189,8 @@ def main() -> None:
             continue
         print(f"  hold out batch {b}: train {len(train)} wells, test {len(test)}", flush=True)
         model = train_fold([data[i] for i in train], len(classes), args, device)
-        logits = predict_wells(model, [data[i] for i in test], args.n_bins, device)
+        logits = predict_wells(model, [data[i] for i in test], args.n_bins, device,
+                               max_windows=args.max_eval_windows)
         allowed = sorted({y[i] for i in train})  # can only predict lines it was trained on
         pred[test] = np.array(allowed)[logits[:, allowed].argmax(1)]
         print(f"  batch {b}: accuracy {accuracy_score(y[test], pred[test]):.2f}, "
@@ -191,12 +202,16 @@ def main() -> None:
               "balanced_accuracy": float(balanced_accuracy_score(y[done], pred[done])),
               "by_day": {int(d): float(accuracy_score(y[done & (dpd == d)], pred[done & (dpd == d)]))
                          for d in sorted(set(dpd[done]))}}
+    if args.task == "age":  # labels are indices into the sorted days, so neighbours are one step apart
+        result["within_one_step"] = within_one_step(y[done], pred[done], range(len(classes)))
     print(f"all folds: accuracy {result['accuracy']:.2f}, balanced {result['balanced_accuracy']:.2f} "
-          f"(chance ~{1 / len(classes):.2f}); by day {result['by_day']}")
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    name = f"finetune_{args.init}{'_frozen' if args.freeze else ''}_seed{args.seed}.json"
-    (RESULTS / name).write_text(json.dumps(result, indent=1))
-    print(f"saved {RESULTS / name}")
+          f"(chance ~{1 / len(classes):.2f})"
+          + (f", within one time point {result['within_one_step']:.2f}" if "within_one_step" in result else "")
+          + f"; by day {result['by_day']}")
+    args.results_dir.mkdir(parents=True, exist_ok=True)
+    name = f"finetune_{args.task}_{args.init}{'_frozen' if args.freeze else ''}_seed{args.seed}.json"
+    (args.results_dir / name).write_text(json.dumps(result, indent=1))
+    print(f"saved {args.results_dir / name}")
 
 
 if __name__ == "__main__":

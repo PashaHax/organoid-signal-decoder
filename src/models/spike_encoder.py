@@ -21,6 +21,11 @@ import torch
 from torch import nn
 
 
+def rate_decades(rate: torch.Tensor, bin_ms: float) -> torch.Tensor:
+    """Mean count per bin -> log10 of the rate in Hz: 0 = 1 Hz, -1 = 0.1 Hz, +1 = 10 Hz."""
+    return torch.log10(rate * (1000.0 / bin_ms))
+
+
 class AxialBlock(nn.Module):
     def __init__(self, d: int, heads: int, dropout: float) -> None:
         super().__init__()
@@ -38,14 +43,19 @@ class AxialBlock(nn.Module):
 
 class SpikeEncoder(nn.Module):
     def __init__(self, d: int = 64, patch: int = 5, depth: int = 4, heads: int = 4,
-                 max_patches: int = 128, dropout: float = 0.1) -> None:
+                 max_patches: int = 128, dropout: float = 0.1, bin_ms: float = 10.0) -> None:
         super().__init__()
-        self.config = dict(d=d, patch=patch, depth=depth, heads=heads, max_patches=max_patches, dropout=dropout)
+        self.config = dict(d=d, patch=patch, depth=depth, heads=heads, max_patches=max_patches, dropout=dropout,
+                           bin_ms=bin_ms)
         self.patch = patch
+        self.bin_ms = bin_ms
         self.inp = nn.Linear(2 * patch, d)  # per patch: normalized counts + which bins are hidden
         self.time_pos = nn.Parameter(torch.randn(max_patches, d) * 0.02)
         self.pos_mlp = nn.Sequential(nn.Linear(2, d), nn.GELU(), nn.Linear(d, d))
         self.no_pos = nn.Parameter(torch.zeros(d))  # recordings without electrode positions
+        # Each unit's own average rate. The counts are divided by it (so species and arrays look
+        # alike), which would otherwise hide absolute activity, a key signal of maturity.
+        self.rate_mlp = nn.Sequential(nn.Linear(1, d), nn.GELU(), nn.Linear(d, d))
         self.blocks = nn.ModuleList(AxialBlock(d, heads, dropout) for _ in range(depth))
         self.norm = nn.LayerNorm(d)
         self.out = nn.Linear(d, patch)
@@ -65,6 +75,7 @@ class SpikeEncoder(nn.Module):
             w = unit_mask.float()[..., None]
             center = (pos * w).sum(1, keepdim=True) / w.sum(1, keepdim=True).clamp(min=1)
             u = torch.where(has_pos[:, None, None], self.pos_mlp((pos - center) / 1000.0), u)
+        u = u + self.rate_mlp(rate_decades(rate, self.bin_ms)[..., None])
         h = h + u[:, :, None, :]
         for blk in self.blocks:
             h = blk(h, unit_mask)

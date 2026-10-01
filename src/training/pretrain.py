@@ -32,6 +32,8 @@ from src.training.train import get_device
 
 DEFAULT_VAL_SUBJECTS = ("sub-HO4", "sub-HO8", "sub-MO14")  # 2 human + 1 mouse organoid, never trained on
 POP_WEIGHTS = (0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0)
+VAL_BINS = 200  # validation windows (2 s), same as the first run so numbers stay comparable
+TOKEN_BINS = 200  # longer windows get proportionally fewer per batch, so memory per step stays flat
 
 
 def to_torch(batch: dict, mask: np.ndarray, device) -> dict:
@@ -84,7 +86,7 @@ def pretrain(
     val_subjects: tuple[str, ...] = DEFAULT_VAL_SUBJECTS,
     steps: int = 3000,
     batch_size: int = 32,
-    n_bins: tuple[int, ...] = (50, 100, 200),
+    n_bins: tuple[int, ...] = (50, 100, 200, 500),  # up to the 5 s windows fine-tuning uses
     max_units: int = 64,
     lr: float = 1e-3,
     eval_every: int = 250,
@@ -106,7 +108,7 @@ def pretrain(
     vrng = np.random.default_rng(seed + 1)
     val_batches = []
     for _ in range(16):
-        b = sample_batch(val_recs, vrng, batch_size, max(n_bins), max_units)
+        b = sample_batch(val_recs, vrng, batch_size, VAL_BINS, max_units)
         val_batches.append((to_torch(b, mask_batch(b, vrng, patch, 0.25, 0.0), device),
                             to_torch(b, mask_batch(b, vrng, patch, 0.0, 0.25), device)))
 
@@ -117,7 +119,10 @@ def pretrain(
 
     best, history, t0, running = -math.inf, [], time.time(), 0.0
     for step in range(1, steps + 1):
-        batch = sample_batch(train_recs, rng, batch_size, int(rng.choice(n_bins)), max_units)
+        nb = int(rng.choice(n_bins))
+        # A batch of 32 five-second windows ran a 16 GB Mac out of memory; keep windows x length constant.
+        bs = batch_size if nb <= TOKEN_BINS else max(4, batch_size * TOKEN_BINS // nb)
+        batch = sample_batch(train_recs, rng, bs, nb, max_units)
         t = to_torch(batch, mask_batch(batch, rng, patch), device)
         loss = masked_poisson_nll(run(model, t), t["counts"], t["rate"], t["mask"])
         opt.zero_grad()

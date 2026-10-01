@@ -69,6 +69,14 @@ def test_positions_are_used_when_present():
     assert not torch.allclose(with_pos[0], without[0]) and torch.allclose(with_pos[1], without[1])
 
 
+def test_absolute_rate_is_visible():
+    """Same pattern relative to each unit's average, different average rate: the model must tell them apart."""
+    m = small_model()
+    counts, rate, mask, um = inputs()
+    slow, fast = m.embed(counts, rate, um), m.embed(counts * 4, rate * 4, um)
+    assert not torch.allclose(slow, fast, atol=1e-4)
+
+
 def test_window_must_be_whole_patches():
     counts, rate, mask, um = inputs(T=42)
     with pytest.raises(ValueError):
