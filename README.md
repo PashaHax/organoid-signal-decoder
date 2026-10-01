@@ -1,54 +1,63 @@
 # Organoid Signal Decoder
 
-A deep learning system that decodes raw electrophysiological signal from neural organoid multi-electrode array (MEA) recordings into classified activity patterns, built to work on **other labs' recordings**, not just the datasets it was trained on.
+A deep learning system that decodes neural organoid multi-electrode array (MEA) recordings into classified activity patterns, built to work on **other labs' recordings**, not just the datasets it was trained on.
 
-Brain organoids on MEAs produce dense, noisy, multi-channel voltage traces, and every lab records them differently: different hardware (3-electrode shell MEAs up to ~1000-electrode MaxWell HD-MEAs), sampling rates, units, and stimulation protocols. Most models trained on one lab's data break on the next. This project is designed for cross-dataset generalization from the start, so a researcher can upload their own recording, get standard activity metrics and decoded activity patterns, and fine-tune a small classifier on their own labels.
+Brain organoids on MEAs produce dense, noisy, multi-channel recordings, and every lab records them differently: different hardware (3-electrode shell MEAs, 24-well Axion plates with 16 electrodes per well, ~1000-electrode MaxWell HD-MEAs), sampling rates, units, and stimulation protocols. Most models trained on one lab's data break on the next. This project is designed for cross-dataset generalization from the start, so a researcher can upload their own recording, get standard activity metrics and decoded activity patterns, and fine-tune a small classifier on their own labels.
 
 > **Research use only.** This is a student research project. Outputs are not validated for clinical or diagnostic use.
 
 ## Approach
 
 ```
-recording (NWB / HDF5 / MAT, any electrode count, any sampling rate)
+recording (NWB raw voltage, NWB spike-sorted units, Axion .raw; any electrode count)
    │
-   ▼  load + unit handling            src/data/loader.py, src/data/nwb_loader.py
-   ▼  bandpass 300-3000 Hz
-   ▼  stimulation artifact blanking   pulse times from the stim channel, blank -10 to +50 ms
-   ▼  threshold spike detection       noise-relative threshold per electrode
-   ▼  spike trains, fixed bin width   the shared format every dataset is converted to
+   ▼  raw voltage: bandpass 300-3000 Hz, stimulation artifact blanking, noise-relative threshold detection
+   ▼  sorted units / binned rasters: read spike times directly
+   ▼  SpikeRecording: spike times per unit + positions + metadata   (src/data/spike_format.py)
+   │      one .npz per recording in data/processed/spikes/, listed in manifest.csv
    │
-   ├──► standard MEA metrics          firing rate, bursts, synchrony
-   ├──► channel-count-independent encoder, self-supervised pretraining on pooled data
-   │        └──► small task head, trainable on a user's own labels
-   └──► out-of-distribution check     warn when a recording looks unlike the training data
+   ├──► standard MEA metrics per well     firing rate, bursts, network bursts, synchrony
+   ├──► spike encoder (channel-count independent)
+   │        self-supervised pretraining: predict hidden units / hidden 50 ms stretches
+   │        └──► small task head, trained on labels (e.g. developmental age)
+   └──► out-of-distribution check         (planned) warn when a recording looks unlike the training data
 ```
 
 Key design decisions:
 
-- **Harmonize at the spike-train level, not raw voltage.** Spike times are the one representation every dataset can produce, including ones that only publish spike-sorted units. Resampling becomes binning everything at the same width.
-- **Channel-count independence.** A per-electrode encoder plus pooling, so the same model accepts 3 or 1000 electrodes.
-- **Pretrain, then fine-tune.** Self-supervised pretraining on pooled unlabeled recordings, then a small head trained per task. The web app exposes that head so users can train on their own labels.
+- **Harmonize at the spike-train level, not raw voltage.** Spike times are the one representation every dataset can produce, including ones that only publish spike-sorted units. Everything is then binned at the same width (10 ms).
+- **Channel-count independence.** The encoder runs the same weights on every unit and mixes units only through attention, so it accepts 3 or 300+ units in any order (tested).
+- **Rate-aware normalization.** Each unit's counts are scaled by its own average rate (mouse units fire ~16x faster than human ones in DANDI:001603), and that average rate is also given to the model as an input, because absolute activity is one of the strongest signals of culture maturity.
+- **Pretrain, then fine-tune.** Self-supervised pretraining on pooled unlabeled recordings, then a small head trained per task. The web app will expose that head so users can train on their own labels.
 - **Stimulation artifacts are handled explicitly.** Artifacts are blanked using the recorded stimulus waveform. The response after each pulse is kept, because it is real evoked activity (verified by waveform shape and cross-electrode timing; see `scripts/check_evoked.py`).
 
 ## Evaluation
 
 Generalization is the claim, so evaluation is built to test it:
 
-1. **Leave-one-organoid-out:** all recordings from one organoid stay in the same fold. Windows from one recording are never split across train and test.
+1. **Hold out whole organoid groups:** all recordings from one organoid stay in the same fold. For the KCL dataset this means **leave-one-batch-out**: each held-out batch's plates are never seen in training (every cell line and day in them is).
 2. **Leave-one-dataset-out:** during development, rotate which dataset is held out.
-3. **Fully held-out dataset:** never used for pretraining, model selection, or tuning. Only touched for the final report, with results reported **per organoid**.
+3. **Fully held-out data:** DANDI:001336 organoid SO1 is never used for pretraining, model selection, or tuning (enforced in code). Only touched for the final report, with results reported **per organoid**.
+4. **Baselines first:** every network result is compared against a random forest on hand-made activity features, scored on exactly the same wells and folds.
 
 ## Data
 
-Datasets, their roles in the split, versions, and known quirks are tracked in [`data/datasets.md`](data/datasets.md). Current plan:
+Datasets, versions, split roles, and known quirks are tracked in [`data/datasets.md`](data/datasets.md); current findings are in [`NOTES.md`](NOTES.md).
 
-| Dataset | Role |
-|---|---|
-| KCL | Primary labeled training data |
-| DANDI:001336 (human organoids, shell MEA, electrical stimulation) | Held-out test set (candidate) |
-| DANDI:001603 (human + mouse organoids, MaxWell HD-MEA) | Pretraining, subset |
+| Dataset | What it is | Role |
+|---|---|---|
+| **KCL** (King's College London, [figshare](https://doi.org/10.18742/30394168), CC0) | Dissociated human cerebral organoids, 6 cell lines, 3 batches, Axion 24-well plates; 48 plates = 1152 well recordings, days 6-37 after dissociation | Primary labeled data. **Main task: developmental age** |
+| **DANDI:001603** | Human and mouse organoids, MaxWell HD-MEA, curated spike-sorted units | Self-supervised pretraining |
+| **DANDI:001336** | Human organoids, shell MEA, electrical stimulation | Development (BO2, BO14); SO1 strictly held out |
 
-Raw data is never committed. Each person downloads their own copy into `data/raw/` (gitignored).
+Raw data is never committed. Each person downloads their own copy into `data/raw/` (gitignored). The converted spike data for all three datasets is only ~30 MB, so it can simply be copied between machines (see "Training on another machine" in `NOTES.md`).
+
+## Results so far
+
+- **Conversion is validated against vendor software.** Our Python reader for Axion `.raw` files returns exactly the same samples as Axion's official loader, and our per-well spike counts track the KCL authors' published counts (correlation of log counts 0.91-0.996 per plate on days 15-37; 0.81-0.96 on the very quiet day-6 plates).
+- **Cell line can't be predicted on an unseen batch** (balanced accuracy 0.13-0.14, chance 0.17), with our features or the authors' 83 published features. Batch effects outweigh cell-line differences.
+- **Developmental age can:** on unseen batches, 0.42 balanced accuracy over days 6/15/22/29 (chance 0.25), and within one time point 77-79% of the time, stable across random seeds. **This is the score the network has to beat.**
+- **Pretraining learns real structure:** on organoids it never saw, the encoder predicts hidden spikes better than each unit's average rate (+0.86 bits per spike) and better than a population-activity baseline (+0.15). After ~1000 steps it starts memorising the 001603 training organoids, so the best checkpoint is kept; adding KCL to pretraining is the planned fix.
 
 ## Setup
 
@@ -68,27 +77,45 @@ pytest
 
 On an NVIDIA GPU machine, install the CUDA build of PyTorch first (see pytorch.org), then the rest of the requirements. Training picks CUDA, then Apple MPS, then CPU.
 
+**Only for converting KCL `.raw` files yourself:** MATLAB (free through NYIT) and Axion's official loader:
+
+```bash
+git clone https://github.com/axionbio/AxionFileLoader third_party/AxionFileLoader
+```
+
 ## Usage
 
 **Download data from DANDI.** Always list first to see file sizes. Downloads over 10 GB are refused unless you raise `--max-gb`.
 
 ```bash
-python scripts/download_dandi.py 001336 --list
-python scripts/download_dandi.py 001336 --smallest 1
-python scripts/download_dandi.py 001336 --match sub-BO14 --max-gb 30
+python scripts/download_dandi.py 001603 --match sub-HO --exclude _ecephys --max-gb 2
+python scripts/download_dandi.py 001336 --match sub-BO2/ --max-gb 1
 ```
 
-**Inspect a recording.** Prints series, units, stimulation times, noise levels, and spike rates with and without artifact blanking, and saves a plot to `data/processed/`.
+**Convert everything to spike trains.**
+
+```bash
+python scripts/build_spike_cache.py                 # all downloaded NWB files -> data/processed/spikes/
+python scripts/build_kcl_cache.py --figshare        # all 48 KCL plates: download, verify, convert, delete (~138 GB streamed, resumable)
+python scripts/check_axion_reader.py FILE.raw       # Python reader vs Axion's MATLAB loader
+python scripts/build_spike_cache.py                 # again, to add the KCL wells to the manifest
+```
+
+**Inspect a recording.**
 
 ```bash
 python scripts/first_look.py path/to/file.nwb
 python scripts/check_evoked.py path/to/file.nwb     # are post-stimulation spikes real or artifact?
+python scripts/build_event_windows.py               # 001336: evoked vs matched spontaneous windows
 ```
 
-**Train** (current baseline pipeline, expects `data/processed/X.npy` and `y.npy`):
+**Baseline, pretraining, training.**
 
 ```bash
-python -m src.training.train --epochs 20
+python scripts/kcl_baseline.py                      # developmental age from activity features, leave-one-batch-out
+python -m src.training.pretrain --steps 3000        # pretrain the encoder on 001603 -> checkpoints/spike_encoder.pt
+python scripts/run_kcl_experiments.py               # pretrained / from scratch / frozen, 3 seeds each, with a summary
+python scripts/run_kcl_experiments.py --quick       # short runs that only check the pipeline works
 ```
 
 **Serve the API:**
@@ -104,23 +131,30 @@ uvicorn src.api.main:app --reload
 organoid-signal-decoder/
 ├── src/
 │   ├── data/
-│   │   ├── loader.py          # .h5 / .mat recordings
+│   │   ├── spike_format.py    # SpikeRecording: the shared format; NWB -> spikes (raw voltage, units, binned rasters)
+│   │   ├── axion.py           # Axion .raw reader (header via Axion's MATLAB loader, samples memory-mapped)
+│   │   ├── kcl.py             # KCL wells, labels, per-well activity features, well selection
+│   │   ├── windows.py         # event-locked windows (evoked vs matched spontaneous)
+│   │   ├── pretrain.py        # random windows, masking, duplicate removal for pretraining
 │   │   ├── nwb_loader.py      # NWB (DANDI): raw voltage or spike-sorted units, unit-aware
-│   │   └── preprocessing.py   # filtering, stim detection, artifact blanking, spikes, binning, features
+│   │   ├── loader.py          # .h5 / .mat recordings
+│   │   └── preprocessing.py   # filtering, stim detection, artifact blanking, spike detection, binning
 │   ├── models/
+│   │   ├── spike_encoder.py   # channel-count-independent encoder (axial attention over time and units)
 │   │   ├── baseline.py        # logistic regression / random forest on hand-crafted features
-│   │   └── cnn.py             # 1D CNN (fixed channel count; to be replaced, see roadmap)
-│   ├── training/              # training loop, metrics (accuracy, F1, confusion matrix)
-│   └── api/main.py            # FastAPI: /analyze, /health
-├── scripts/
-│   ├── download_dandi.py      # list / download NWB files from DANDI
-│   ├── first_look.py          # quick-look report + plot for one recording
-│   └── check_evoked.py        # evoked activity vs artifact check
+│   │   └── cnn.py             # early fixed-channel CNN (kept for the original pipeline)
+│   ├── training/
+│   │   ├── pretrain.py        # self-supervised pretraining with held-out-organoid validation
+│   │   ├── finetune_kcl.py    # encoder + head on KCL, leave-one-batch-out
+│   │   └── train.py, evaluate.py
+│   └── api/                   # FastAPI: NWB-only uploads, validation, /analyze, /health
+├── scripts/                   # downloads, conversion, checks, baselines, experiment runner
 ├── data/
 │   ├── datasets.md            # dataset registry, split roles, known quirks
 │   ├── raw/                   # gitignored
 │   └── processed/             # gitignored
-├── notebooks/
+├── NOTES.md                   # current status, verified findings, commands
+├── docs/TASKS.md              # open team tasks
 ├── tests/
 └── frontend/                  # React app (planned)
 ```
@@ -128,22 +162,22 @@ organoid-signal-decoder/
 ## Status and roadmap
 
 **Done**
-- Project scaffold, tests, FastAPI skeleton
-- Loaders for HDF5, MAT, and NWB (raw voltage and spike-sorted units)
-- DANDI downloader and dataset registry
-- Stimulation event detection and artifact blanking, verified on DANDI:001336
+- Shared spike-train format and cache for all datasets, with duplicate-recording detection
+- Stimulation event detection and artifact blanking, verified on DANDI:001336; event-locked windows
+- KCL: Axion `.raw` conversion validated against Axion's software; all 48 plates converted
+- Per-well activity features and leave-one-batch-out baselines (cell line vs developmental age)
+- Channel-count-independent encoder with self-supervised pretraining (v2: rate input, 5 s windows)
+- KCL training script and experiment runner (pretrained vs from scratch vs frozen, multiple seeds)
 
 **Next**
-- Confirm evoked-response findings on a second organoid and stimulation level
-- Shared spike-train format and event-locked windowing across datasets
-- Load KCL into the same format
-- Noise-based amplitude normalization (declared units are not always reliable)
+- Full training runs on a GPU machine: does the encoder beat the 0.42 age baseline?
+- Pretrain on KCL as well (excluding each fold's held-out batch) to stop memorisation
+- Check spike detection on the very quiet day-6 KCL recordings
 
 **Later**
-- Channel-count-independent encoder and self-supervised pretraining
-- Leave-one-organoid-out and leave-one-dataset-out evaluation harness
-- Standard MEA metrics (firing rate, bursts, synchrony) and out-of-distribution warnings
-- React frontend with upload, metrics, and user fine-tuning
+- Out-of-distribution warnings
+- Web app: upload, metrics, age estimate, fine-tuning on a user's own labels
+- Final evaluation on held-out data, reported per organoid
 
 ## Team
 
