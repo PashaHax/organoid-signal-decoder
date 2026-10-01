@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import math
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,17 @@ from src.models.spike_encoder import SpikeEncoder, masked_poisson_nll
 from src.training.train import get_device
 
 DEFAULT_VAL_SUBJECTS = ("sub-HO4", "sub-HO8", "sub-MO14")  # 2 human + 1 mouse organoid, never trained on
+MOSSINK_VAL_LINES = ("Control10", "KS4")  # whole cell lines held out for validation
+KCL_VAL_EVERY = 10  # ~1 in 10 KCL wells (by stable hash of the well id) held out for validation
+
+
+def is_val(r, val_subjects) -> bool:
+    """Validation recordings: whole organoids / lines / wells, never windows of a training recording."""
+    if r.dataset == "mossink2021":
+        return r.subject.split("_")[0] in MOSSINK_VAL_LINES
+    if r.dataset == "kcl":
+        return zlib.crc32(r.subject.encode()) % KCL_VAL_EVERY == 0
+    return r.subject in val_subjects
 POP_WEIGHTS = (0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0)
 VAL_BINS = 200  # validation windows (2 s), same as the first run so numbers stay comparable
 TOKEN_BINS = 200  # longer windows get proportionally fewer per batch, so memory per step stays flat
@@ -94,21 +106,30 @@ def pretrain(
     out_path: Path | None = None,
     model_kwargs: dict | None = None,
     datasets: tuple[str, ...] = ("001603",),
+    exclude_kcl_batches: tuple[str, ...] = (),
+    balance_datasets: bool = True,
+    n_val_batches: int = 32,
 ) -> tuple[SpikeEncoder, dict]:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     device = get_device()
-    train_recs = load_pretrain_recordings(datasets, exclude_subjects=set(val_subjects))
-    val_recs = load_pretrain_recordings(datasets, include_subjects=set(val_subjects))
-    print(f"train: {len(train_recs)} recordings, {len({r.subject for r in train_recs})} organoids | "
-          f"val: {len(val_recs)} recordings, {sorted({r.subject for r in val_recs})} | device {device}")
+    recs = load_pretrain_recordings(datasets, exclude_kcl_batches=set(exclude_kcl_batches))
+    val_recs = [r for r in recs if is_val(r, val_subjects)]
+    train_recs = [r for r in recs if not is_val(r, val_subjects)]
+    balance = balance_datasets and len({r.dataset for r in train_recs}) > 1
+    print(f"device {device} | KCL batches left out: {sorted(set(exclude_kcl_batches) | {'3'})} | balanced: {balance}")
+    for name in sorted({r.dataset for r in recs}):
+        tr = [r for r in train_recs if r.dataset == name]
+        va = [r for r in val_recs if r.dataset == name]
+        print(f"  {name:12} train {len(tr):4d} recordings ({sum(r.n_bins for r in tr) / 360000:.1f} h), "
+              f"val {len(va):3d} ({sum(r.n_bins for r in va) / 360000:.1f} h)")
 
     model = SpikeEncoder(**(model_kwargs or {})).to(device)
     patch = model.patch
     vrng = np.random.default_rng(seed + 1)
     val_batches = []
-    for _ in range(16):
-        b = sample_batch(val_recs, vrng, batch_size, VAL_BINS, max_units)
+    for _ in range(n_val_batches):
+        b = sample_batch(val_recs, vrng, batch_size, VAL_BINS, max_units, balance_datasets=balance)
         val_batches.append((to_torch(b, mask_batch(b, vrng, patch, 0.25, 0.0), device),
                             to_torch(b, mask_batch(b, vrng, patch, 0.0, 0.25), device)))
 
@@ -122,7 +143,7 @@ def pretrain(
         nb = int(rng.choice(n_bins))
         # A batch of 32 five-second windows ran a 16 GB Mac out of memory; keep windows x length constant.
         bs = batch_size if nb <= TOKEN_BINS else max(4, batch_size * TOKEN_BINS // nb)
-        batch = sample_batch(train_recs, rng, bs, nb, max_units)
+        batch = sample_batch(train_recs, rng, bs, nb, max_units, balance_datasets=balance)
         t = to_torch(batch, mask_batch(batch, rng, patch), device)
         loss = masked_poisson_nll(run(model, t), t["counts"], t["rate"], t["mask"])
         opt.zero_grad()
@@ -145,7 +166,8 @@ def pretrain(
                 best = score
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 torch.save({"state_dict": model.state_dict(), "config": model.config, "bin_ms": 10.0,
-                            "val_subjects": list(val_subjects),
+                            "val_subjects": list(val_subjects), "datasets": list(datasets),
+                            "kcl_batches_excluded": sorted(set(exclude_kcl_batches) | {"3"}),
                             "train_subjects": sorted({r.subject for r in train_recs}),
                             "metrics": m}, out_path)
     return model, {"history": history}
@@ -167,9 +189,15 @@ def main() -> None:
     p.add_argument("--eval-every", type=int, default=250)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("checkpoints/spike_encoder.pt"))
+    p.add_argument("--datasets", nargs="+", default=["001603"],
+                   help="e.g. 001603 mossink2021 kcl. Keep 001872 out: it is the cross-lab age test.")
+    p.add_argument("--exclude-kcl-batch", action="append", default=[],
+                   help="KCL batch to leave out (the held-out batch of a fold); batch 3 is always left out")
+    p.add_argument("--no-balance", action="store_true", help="Sample recordings by duration, not datasets equally")
     args = p.parse_args()
     pretrain(tuple(args.val_subjects), steps=args.steps, batch_size=args.batch_size, lr=args.lr,
-             eval_every=args.eval_every, seed=args.seed, out_path=args.out)
+             eval_every=args.eval_every, seed=args.seed, out_path=args.out, datasets=tuple(args.datasets),
+             exclude_kcl_batches=tuple(args.exclude_kcl_batch), balance_datasets=not args.no_balance)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,9 @@
 
 For datasets too large to keep (DANDI:001872 is 261 GB of raw voltage). Each file becomes
 data/processed/spikes/<id>/<subject>/<file>.npz; files already converted are skipped, so an
-interrupted run continues where it stopped. Only one raw file is on disk at a time. Pure
-Python (no MATLAB), so it runs on any machine with the venv.
+interrupted run continues where it stopped. The next file downloads while the current one
+converts, so at most two raw files are on disk at a time. Pure Python (no MATLAB), so it
+runs on any machine with the venv.
 
 Usage:
     python scripts/stream_dandi.py 001872
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dandi.dandiapi import DandiAPIClient
@@ -52,26 +54,36 @@ def main() -> None:
         print(f"DANDI:{args.dandiset_id} v{ds.version_id}: {len(assets)} files, {len(assets) - len(todo)} "
               f"already converted, {len(todo)} to do ({sum(a.size for a, _, _ in todo) / 1e9:.0f} GB)", flush=True)
 
+        def fetch(item):
+            a, dest, _ = item
+            if not (dest.exists() and dest.stat().st_size == a.size):
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                a.download(dest)
+            if dest.stat().st_size != a.size:
+                raise OSError(f"size {dest.stat().st_size} != {a.size}")
+            return time.time()
+
         failed = []
-        for i, (a, dest, out) in enumerate(todo, 1):
-            t0 = time.time()
-            try:
-                if not (dest.exists() and dest.stat().st_size == a.size):
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    a.download(dest)
-                if dest.stat().st_size != a.size:
-                    raise OSError(f"size {dest.stat().st_size} != {a.size}")
-                t1 = time.time()
-                rec = spike_recording_from_nwb(dest)
-                rec.save(out)
-                print(f"[{i}/{len(todo)}] {a.path}: {rec.n_units} units, {rec.n_spikes} spikes, age {rec.meta.age}, "
-                      f"download {t1 - t0:.0f} s, convert {time.time() - t1:.0f} s", flush=True)
-            except Exception as e:  # keep going; unconverted files are retried next run
-                failed.append(a.path)
-                print(f"[{i}/{len(todo)}] ERROR {a.path}: {type(e).__name__}: {e}", flush=True)
-            finally:
-                if not args.keep_raw and dest.exists():
-                    dest.unlink()
+        with ThreadPoolExecutor(max_workers=1) as pool:  # download the next file while converting this one
+            nxt = pool.submit(fetch, todo[0]) if todo else None
+            for i, (a, dest, out) in enumerate(todo, 1):
+                t0 = time.time()
+                try:
+                    nxt.result()
+                    t1 = time.time()
+                    nxt = pool.submit(fetch, todo[i]) if i < len(todo) else None
+                    rec = spike_recording_from_nwb(dest)
+                    rec.save(out)
+                    print(f"[{i}/{len(todo)}] {a.path}: {rec.n_units} units, {rec.n_spikes} spikes, age {rec.meta.age}, "
+                          f"waited {t1 - t0:.0f} s for download, convert {time.time() - t1:.0f} s", flush=True)
+                except Exception as e:  # keep going; unconverted files are retried next run
+                    failed.append(a.path)
+                    print(f"[{i}/{len(todo)}] ERROR {a.path}: {type(e).__name__}: {e}", flush=True)
+                    if nxt is None and i < len(todo) or (nxt is not None and nxt.done() and nxt.exception()):
+                        nxt = pool.submit(fetch, todo[i]) if i < len(todo) else None
+                finally:
+                    if not args.keep_raw and dest.exists():
+                        dest.unlink()
         print(f"done: {len(todo) - len(failed)} converted, {len(failed)} failed {failed}", flush=True)
 
 

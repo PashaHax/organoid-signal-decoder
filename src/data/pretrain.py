@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from src.data.kcl import FINAL_TEST_BATCHES
 from src.data.spike_format import SpikeRecording
 
 MANIFEST = Path("data/processed/spikes/manifest.csv")
@@ -35,6 +36,8 @@ class PretrainRecording:
     positions_um: np.ndarray | None  # (n_units, 2) or None
     subject: str
     session: str
+    dataset: str = ""
+    batch: str | None = None  # KCL batch (splits must never pretrain on a held-out batch)
 
     @property
     def n_units(self) -> int:
@@ -53,10 +56,16 @@ def load_pretrain_recordings(
     datasets: list[str] = ("001603",),
     include_subjects: set[str] | None = None,
     exclude_subjects: set[str] = frozenset(),
+    exclude_kcl_batches: set[str] = frozenset(),
     bin_ms: float = 10.0,
     manifest: Path = MANIFEST,
 ) -> list[PretrainRecording]:
-    """Recordings from the spike cache, one copy of each (duplicate uploads dropped by content hash)."""
+    """Recordings from the spike cache, one copy of each (duplicate uploads dropped by content hash).
+
+    KCL's reserved final-test batch is always left out (it must never shape the model), plus
+    any batches in exclude_kcl_batches (the held-out batch of a development fold).
+    """
+    skip_batches = set(FINAL_TEST_BATCHES) | set(exclude_kcl_batches)
     out, seen = [], set()
     with open(manifest) as fh:
         for r in csv.DictReader(fh):
@@ -66,20 +75,25 @@ def load_pretrain_recordings(
                 continue
             if r["content_hash"] in seen:
                 continue
-            seen.add(r["content_hash"])
             rec = SpikeRecording.load(r["path"])
+            batch = rec.meta.extra.get("batch") if r["dataset"] == "kcl" else None
+            if r["dataset"] == "kcl" and (batch is None or str(batch) in skip_batches):
+                continue
+            seen.add(r["content_hash"])
             out.append(PretrainRecording(
                 counts=np.minimum(rec.bin(bin_ms), 255).astype(np.uint8),
                 rate=recording_rates(rec, bin_ms),
                 positions_um=rec.positions_um,
                 subject=rec.meta.subject,
                 session=rec.meta.session,
+                dataset=r["dataset"],
+                batch=None if batch is None else str(batch),
             ))
     return out
 
 
 def sample_batch(recs: list[PretrainRecording], rng: np.random.Generator, batch_size: int, n_bins: int,
-                 max_units: int = 64) -> dict[str, np.ndarray]:
+                 max_units: int = 64, balance_datasets: bool = False) -> dict[str, np.ndarray]:
     """Random windows. Returns counts (B, U, T), rate (B, U), pos (B, U, 2), has_pos (B,), unit_mask (B, U).
 
     U is the largest unit count in the batch; unit_mask marks real (not padded) units.
@@ -88,6 +102,10 @@ def sample_batch(recs: list[PretrainRecording], rng: np.random.Generator, batch_
     if not usable:
         raise ValueError(f"no recording has {n_bins} bins")
     p = np.array([r.n_bins for r in usable], dtype=np.float64)
+    if balance_datasets:  # every dataset equally often, then recordings by duration within it
+        names = np.array([r.dataset for r in usable])
+        for name in set(names):
+            p[names == name] /= p[names == name].sum()
     picks = rng.choice(len(usable), size=batch_size, p=p / p.sum())
     chosen = []
     for i in picks:

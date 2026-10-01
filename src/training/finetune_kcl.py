@@ -155,7 +155,9 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--task", choices=TASKS, default="age", help="age = days post dissociation (main task)")
     p.add_argument("--init", choices=["pretrained", "scratch"], default="pretrained")
-    p.add_argument("--ckpt", type=Path, default=Path("checkpoints/spike_encoder.pt"))
+    p.add_argument("--ckpt", default="checkpoints/spike_encoder.pt",
+                   help="Pretrained encoder. '{batch}' is replaced per fold by the held-out batch (or 'final'),\n"
+                        "for encoders pretrained without that batch, e.g. checkpoints/enc_multi_excl{batch}.pt")
     p.add_argument("--freeze", action="store_true", help="Train only pooling + head (linear probe)")
     p.add_argument("--days", nargs="+", type=int, default=[6, 15, 22, 29])
     p.add_argument("--include-treated", action="store_true")
@@ -192,7 +194,9 @@ def main() -> None:
             print(f"  {fold}: skipped, training data has fewer than 2 classes")
             continue
         print(f"  test {fold}: train {len(train)} wells, test {len(test)}", flush=True)
-        model = train_fold([data[i] for i in train], len(classes), args, device)
+        key = "final" if args.final_test else fold.split()[-1]
+        fold_args = argparse.Namespace(**{**vars(args), "ckpt": Path(args.ckpt.format(batch=key))})
+        model = train_fold([data[i] for i in train], len(classes), fold_args, device)
         logits = predict_wells(model, [data[i] for i in test], args.n_bins, device,
                                max_windows=args.max_eval_windows)
         allowed = sorted({y[i] for i in train})  # can only predict lines it was trained on

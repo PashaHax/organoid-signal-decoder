@@ -159,3 +159,44 @@ def test_learns_to_predict_a_hidden_unit_from_its_neighbours():
     with torch.no_grad():
         loss, rate_only = batch_loss(model, np.random.default_rng(99))
     assert loss < 0.8 * rate_only
+
+
+def kcl_manifest(tmp_path):
+    rows = []
+    for i, (ds, subject, batch, seed) in enumerate([("kcl", "AP2_A1", "1", 0), ("kcl", "AP5_B2", "2", 1),
+                                                    ("kcl", "AP8_C3", "3", 2), ("001603", "sub-HO1", None, 3)]):
+        rng = np.random.default_rng(seed)
+        rec = SpikeRecording(spike_times=[np.sort(rng.uniform(0, 10, 30)) for _ in range(2)], duration_s=10.0,
+                             meta=RecordingMeta(ds, subject, f"s{i}", extra={"batch": batch} if batch else {}))
+        path = rec.save(tmp_path / f"s{i}.npz")
+        rows.append({"dataset": ds, "subject": subject, "content_hash": rec.content_hash(), "path": str(path)})
+    manifest = tmp_path / "manifest.csv"
+    with open(manifest, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    return manifest
+
+
+def test_pretraining_never_sees_reserved_or_held_out_kcl_batches(tmp_path):
+    m = kcl_manifest(tmp_path)
+    everything = load_pretrain_recordings(["kcl", "001603"], manifest=m)
+    assert sorted(r.subject for r in everything) == ["AP2_A1", "AP5_B2", "sub-HO1"]  # batch 3 always out
+    fold = load_pretrain_recordings(["kcl", "001603"], exclude_kcl_batches={"1"}, manifest=m)
+    assert sorted(r.subject for r in fold) == ["AP5_B2", "sub-HO1"]
+    assert {r.dataset for r in fold} == {"kcl", "001603"}
+
+
+def test_balanced_sampling_gives_each_dataset_equal_share():
+    """'big' has ~100x more recording time than 'small'; balanced sampling still splits windows ~50/50."""
+    recs = fake_recs(n=3, units=(3, 5, 7), bins=500)  # unit count identifies the source recording
+    recs[0].dataset, recs[1].dataset, recs[2].dataset = "big", "big", "small"
+    recs[0].counts = np.zeros((3, 100_000), np.uint8)
+    rng = np.random.default_rng(0)
+
+    def small_share(balance):
+        n = [int(k) for _ in range(100) for k in sample_batch(recs, rng, 16, 100, balance_datasets=balance)["unit_mask"].sum(1)]
+        return n.count(7) / len(n)
+
+    assert 0.4 < small_share(True) < 0.6
+    assert small_share(False) < 0.05
