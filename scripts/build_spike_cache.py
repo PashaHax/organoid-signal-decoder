@@ -33,6 +33,7 @@ HELD_OUT = {("001336", "sub-SO1")}
 # Raw files we don't convert by default (001603 ships curated spikes for these sessions).
 SKIP_SUBSTRINGS = ("_ecephys.nwb",)
 SKIP_EXCEPT_DATASETS = {"001336"}  # 001336 only has raw files, so convert them
+NPZ_DATASETS = ("kcl", "mossink2021")  # converted elsewhere; listed from data/processed/spikes/<ds>/
 
 
 def manifest_row(rec: SpikeRecording, out: Path) -> dict:
@@ -93,11 +94,12 @@ def main() -> None:
 
         rows.append(manifest_row(rec, out))
 
-    # KCL wells come from Axion .raw files via build_kcl_cache.py (needs MATLAB, and the
-    # 2.9 GB raw files are deleted after conversion), so list them from their .npz files.
-    if not args.dataset or "kcl" in args.dataset:
-        for out in sorted((OUT / "kcl").rglob("*.npz")):
-            rows.append(manifest_row(SpikeRecording.load(out), out))
+    # These are converted by their own scripts (build_kcl_cache.py needs MATLAB and deletes the
+    # 2.9 GB raw files; build_mossink_cache.py reads .mat spike trains), so list their .npz files.
+    for ds in NPZ_DATASETS:
+        if not args.dataset or ds in args.dataset:
+            for out in sorted((OUT / ds).rglob("*.npz")):
+                rows.append(manifest_row(SpikeRecording.load(out), out))
 
     OUT.mkdir(parents=True, exist_ok=True)
     manifest = OUT / "manifest.csv"
