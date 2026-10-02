@@ -26,8 +26,9 @@ import torch
 from sklearn.metrics import accuracy_score, balanced_accuracy_score
 from torch import nn
 
-from src.data.kcl import TASKS, KCLWell, batch_folds, select_wells, task_label, within_one_step
+from src.data.kcl import TASKS, KCLWell, age_metrics, batch_folds, select_wells, task_label
 from src.data.pretrain import recording_rates
+from src.models.cnn import SpikeCNN
 from src.models.spike_encoder import SpikeEncoder
 from src.training.pretrain import load_encoder
 from src.training.train import get_device
@@ -106,7 +107,39 @@ def predict_wells(model: WellClassifier, data: list[WellData], n_bins: int, devi
     return np.stack(out)
 
 
-def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device) -> WellClassifier:
+class CNNClassifier(nn.Module):
+    """Standard fixed-channel 1D CNN (src/models/cnn.py) on log counts: a competitor, not our model.
+
+    Works only when every well has the same electrodes in the same order (KCL: 16, sorted by
+    row and column), which is exactly the limitation the spike encoder removes.
+    """
+
+    def __init__(self, n_channels: int, n_classes: int) -> None:
+        super().__init__()
+        self.cnn = SpikeCNN(n_channels=n_channels, n_classes=n_classes)
+
+    def forward(self, t: dict) -> torch.Tensor:
+        return self.cnn(torch.log1p(t["counts"]))
+
+
+def run_label(model: str, init: str, freeze: bool, ckpt: str) -> tuple[str, str]:
+    """(file tag, readable method name) for a run; pretrained runs name their checkpoint so they never collide."""
+    if model == "cnn":
+        return "cnn", "CNN (fixed channels)"
+    enc = Path(str(ckpt).replace("{batch}", "fold")).stem
+    tag = f"{init}{'_frozen' if freeze else ''}" + (f"_{enc}" if init == "pretrained" else "")
+    name = f"spike encoder, {'frozen ' if freeze else ''}{init}" + (f" ({enc})" if init == "pretrained" else "")
+    return tag, name
+
+
+def result_name(task: str, tag: str, split: str, seed: int) -> str:
+    return f"finetune_{task}_{tag}_{split}_seed{seed}.json"
+
+
+def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device, arch: str = "encoder",
+               n_channels: int = 16) -> nn.Module:
+    if arch == "cnn":
+        return CNNClassifier(n_channels, n_classes).to(device)
     if init == "pretrained":
         encoder, _ = load_encoder(ckpt, device)
     else:
@@ -121,7 +154,8 @@ def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device) -> W
 def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClassifier:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
-    model = make_model(args.init, args.ckpt, n_classes, args.freeze, device)
+    model = make_model(args.init, args.ckpt, n_classes, args.freeze, device, args.model,
+                       n_channels=max(d.counts.shape[0] for d in train))
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.01)
     warmup = max(1, args.steps // 10)
@@ -154,6 +188,8 @@ def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClass
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--task", choices=TASKS, default="age", help="age = days post dissociation (main task)")
+    p.add_argument("--model", choices=["encoder", "cnn"], default="encoder",
+                   help="encoder = our channel-count-independent model; cnn = standard fixed-channel CNN competitor")
     p.add_argument("--init", choices=["pretrained", "scratch"], default="pretrained")
     p.add_argument("--ckpt", default="checkpoints/spike_encoder.pt",
                    help="Pretrained encoder. '{batch}' is replaced per fold by the held-out batch (or 'final'),\n"
@@ -187,6 +223,7 @@ def main() -> None:
           f"init {args.init}{' (frozen)' if args.freeze else ''}")
 
     pred = np.full(len(data), -1)
+    proba = np.zeros((len(data), len(classes)))
     t0 = time.time()
     for fold, mask in batch_folds(batch, args.final_test):
         test, train = np.flatnonzero(mask), np.flatnonzero(~mask)
@@ -199,8 +236,10 @@ def main() -> None:
         model = train_fold([data[i] for i in train], len(classes), fold_args, device)
         logits = predict_wells(model, [data[i] for i in test], args.n_bins, device,
                                max_windows=args.max_eval_windows)
-        allowed = sorted({y[i] for i in train})  # can only predict lines it was trained on
+        allowed = sorted({y[i] for i in train})  # can only predict classes it was trained on
         pred[test] = np.array(allowed)[logits[:, allowed].argmax(1)]
+        z = logits[:, allowed] - logits[:, allowed].max(1, keepdims=True)
+        proba[np.ix_(test, allowed)] = np.exp(z) / np.exp(z).sum(1, keepdims=True)
         print(f"  {fold}: accuracy {accuracy_score(y[test], pred[test]):.2f}, "
               f"balanced {balanced_accuracy_score(y[test], pred[test]):.2f} ({time.time() - t0:.0f} s)", flush=True)
 
@@ -210,14 +249,21 @@ def main() -> None:
               "balanced_accuracy": float(balanced_accuracy_score(y[done], pred[done])),
               "by_day": {int(d): float(accuracy_score(y[done & (dpd == d)], pred[done & (dpd == d)]))
                          for d in sorted(set(dpd[done]))}}
-    if args.task == "age":  # labels are indices into the sorted days, so neighbours are one step apart
-        result["within_one_step"] = within_one_step(y[done], pred[done], range(len(classes)))
-    print(f"all folds: accuracy {result['accuracy']:.2f}, balanced {result['balanced_accuracy']:.2f} "
-          f"(chance ~{1 / len(classes):.2f})"
-          + (f", within one time point {result['within_one_step']:.2f}" if "within_one_step" in result else "")
-          + f"; by day {result['by_day']}")
+    tag, result["method"] = run_label(args.model, args.init, args.freeze, args.ckpt)
+    result["task"] = args.task
+    result["split"] = "final" if args.final_test else "dev"
+    result["seed"] = args.seed
+    if args.task == "age":
+        subjects = [d.well.subject for d in data]
+        days = np.array(classes)
+        result.update(age_metrics(days[y[done]], proba[done], classes, [s for s, k in zip(subjects, done) if k]))
+        print(f"all folds: exact day {result['balanced_accuracy']:.3f}, within one {result['within_one_step']:.3f}, "
+              f"young/old {result['early_late']:.3f}, ordering {result['ordering']:.3f}, "
+              f"error {result['mae_days']:.1f} days (chance 0.25 / - / 0.50 / 0.50)")
+    else:
+        print(f"all folds: balanced accuracy {result['balanced_accuracy']:.3f} (chance ~{1 / len(classes):.2f})")
     args.results_dir.mkdir(parents=True, exist_ok=True)
-    name = f"finetune_{args.task}_{args.init}{'_frozen' if args.freeze else ''}_seed{args.seed}.json"
+    name = result_name(args.task, tag, result["split"], args.seed)
     (args.results_dir / name).write_text(json.dumps(result, indent=1))
     print(f"saved {args.results_dir / name}")
 

@@ -1,9 +1,10 @@
 """Run every KCL training variant with several seeds, then summarize mean +/- SD across seeds.
 
 Variants: pretrained encoder (full fine-tune), same model from random weights (does
-pretraining help?), and pretrained but frozen (only pooling + head learn). Each run is
-the full leave-one-batch-out evaluation of src.training.finetune_kcl. Stops at the first
-run that fails. Works the same on macOS, Linux and Windows.
+pretraining help?), pretrained but frozen (only pooling + head learn), and a standard
+fixed-channel CNN as a competitor. Each run is the full leave-one-batch-out evaluation of
+src.training.finetune_kcl. Stops at the first run that fails. Works the same on macOS, Linux
+and Windows. Pass --ckpt 'checkpoints/enc_multi_excl{batch}.pt' to use per-fold encoders.
 
 Usage:
     python scripts/run_kcl_experiments.py                 # full runs, seeds 0 1 2 (for the GPU laptop)
@@ -22,11 +23,17 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.training.finetune_kcl import result_name, run_label  # noqa: E402
+
 VARIANTS = {
     "pretrained": ["--init", "pretrained"],
     "scratch": ["--init", "scratch"],
     "frozen": ["--init", "pretrained", "--freeze"],
+    "cnn": ["--model", "cnn"],  # standard fixed-channel CNN, a competitor
 }
+ARGS = {"pretrained": ("encoder", "pretrained", False), "scratch": ("encoder", "scratch", False),
+        "frozen": ("encoder", "pretrained", True), "cnn": ("cnn", "pretrained", False)}
 RESULTS = Path("data/processed/kcl/results")
 
 
@@ -50,10 +57,13 @@ def main() -> None:
                 sys.exit(f"FAILED: {' '.join(cmd)}")
 
     print(f"\nSummary ({args.task}, {'quick checks' if args.quick else 'full runs'}, seeds {args.seeds}):")
-    keys = ["balanced_accuracy"] + (["within_one_step"] if args.task == "age" else [])
+    keys = ["balanced_accuracy"] + (["within_one_step", "early_late", "ordering", "mae_days"] if args.task == "age" else [])
+    split = "final" if "--final-test" in passthrough else "dev"
+    ckpt = next((passthrough[i + 1] for i, a in enumerate(passthrough[:-1]) if a == "--ckpt"),
+                "checkpoints/spike_encoder.pt")
     for v in args.variants:
-        tag = {"pretrained": "pretrained", "scratch": "scratch", "frozen": "pretrained_frozen"}[v]
-        runs = [json.loads((out / f"finetune_{args.task}_{tag}_seed{s}.json").read_text()) for s in args.seeds]
+        tag, _ = run_label(*ARGS[v], ckpt)
+        runs = [json.loads((out / result_name(args.task, tag, split, s)).read_text()) for s in args.seeds]
         cols = ", ".join(f"{k} {np.mean([r[k] for r in runs]):.3f} +/- {np.std([r[k] for r in runs]):.3f}" for k in keys)
         print(f"  {v:10} {cols}   (per seed: {[round(r['balanced_accuracy'], 3) for r in runs]})")
 

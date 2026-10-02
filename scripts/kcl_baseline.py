@@ -21,17 +21,20 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 
 import numpy as np
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.impute import SimpleImputer
-from sklearn.metrics import accuracy_score, balanced_accuracy_score
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import balanced_accuracy_score
 from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.data.kcl import TASKS, batch_folds, select_wells, task_label, well_features, within_one_step  # noqa: E402
+from src.data.kcl import TASKS, age_metrics, batch_folds, select_wells, task_label, well_features  # noqa: E402
 
 AXION_CSV = Path("data/raw/kcl/part1/Well_averages_developmenttimecourse_withNAP.csv")
 LABEL_COLUMNS = {"recording_filename_well", "plate_number", "batch", "age_DPD", "well_id", "cell_line"}
@@ -53,9 +56,22 @@ def axion_features(sessions: list[str]) -> np.ndarray:
     return X[:, keep]
 
 
-def classifier(seed: int = 0):
-    return make_pipeline(SimpleImputer(strategy="median"),
-                         RandomForestClassifier(n_estimators=500, class_weight="balanced", random_state=seed, n_jobs=-1))
+MODELS = ("rf", "gb", "logreg")
+RESULTS = Path("data/processed/kcl/results/full")
+
+
+def classifier(kind: str = "rf", seed: int = 0):
+    """Standard models on per-well features: random forest, gradient boosting, logistic regression."""
+    if kind == "rf":
+        clf = RandomForestClassifier(n_estimators=500, class_weight="balanced", random_state=seed, n_jobs=-1)
+    elif kind == "gb":
+        clf = HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, class_weight="balanced", random_state=seed)
+    elif kind == "logreg":
+        return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(),
+                             LogisticRegression(C=0.1, class_weight="balanced", max_iter=5000))
+    else:
+        raise ValueError(f"unknown model {kind!r}, use one of {MODELS}")
+    return make_pipeline(SimpleImputer(strategy="median"), clf)
 
 
 def main() -> None:
@@ -63,6 +79,7 @@ def main() -> None:
     p.add_argument("--task", choices=TASKS, default="age")
     p.add_argument("--days", nargs="+", type=int, default=[6, 15, 22, 29])
     p.add_argument("--include-treated", action="store_true")
+    p.add_argument("--models", nargs="+", choices=MODELS, default=list(MODELS))
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--final-test", action="store_true",
                    help="Train on batches 1-2, test on reserved batch 3. Use once, for the final report.")
@@ -76,26 +93,38 @@ def main() -> None:
     y = np.array([task_label(w, args.task) for w in wells])
     levels = sorted(set(y))
     batch = np.array([w.batch for w in wells])
-    dpd = np.array([w.dpd for w in wells])
+    subjects = [w.subject for w in wells]
     feats = {"ours": np.stack([well_features(w.load()) for w in wells]),
              "axion": axion_features([w.session for w in wells])}
     print(f"task {args.task}: {len(wells)} wells, {len(levels)} classes {[str(v) for v in levels]}, "
           f"batches {sorted(map(str, set(batch)))}, seed {args.seed}")
-    if len(set(batch)) < 2:
+    if len(set(batch)) < 2 and not args.final_test:
         sys.exit("need at least two batches for leave-one-batch-out")
 
-    for name, X in feats.items():
-        pred = np.empty_like(y)
-        print(f"\n{name} features ({X.shape[1]}):")
-        for fold, test in batch_folds(batch, args.final_test):
-            pred[test] = classifier(args.seed).fit(X[~test], y[~test]).predict(X[test])
-            print(f"  test {fold}: {test.sum():4d} wells, accuracy {accuracy_score(y[test], pred[test]):.2f}, "
-                  f"balanced {balanced_accuracy_score(y[test], pred[test]):.2f}")
-        extra = (f", within one time point {within_one_step(y, pred, levels):.2f}" if args.task == "age" else "")
-        print(f"  all folds: accuracy {accuracy_score(y, pred):.2f}, balanced {balanced_accuracy_score(y, pred):.2f} "
-              f"(chance ~{1 / len(levels):.2f}){extra}")
-        print("  by day: " + ", ".join(f"day {d} {accuracy_score(y[dpd == d], pred[dpd == d]):.2f}"
-                                       for d in sorted(set(dpd))))
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    print(f"\n{'model':8} {'features':9} {'exact day':>9} {'within 1':>8} {'young/old':>9} {'ordering':>8} {'error d':>7}"
+          if args.task == "age" else f"\n{'model':8} {'features':9} {'balanced accuracy':>17}")
+    for model in args.models:
+        for name, X in feats.items():
+            proba = np.zeros((len(y), len(levels)))
+            for _, test in batch_folds(batch, args.final_test):
+                clf = classifier(model, args.seed).fit(X[~test], y[~test])
+                cols = [levels.index(c) for c in clf.classes_]
+                proba[np.ix_(test, cols)] = clf.predict_proba(X[test])
+            if args.task == "age":
+                m = age_metrics(y, proba, levels, subjects)
+                print(f"{model:8} {name:9} {m['balanced_accuracy']:9.3f} {m['within_one_step']:8.3f} "
+                      f"{m['early_late']:9.3f} {m['ordering']:8.3f} {m['mae_days']:7.1f}")
+            else:
+                pred = np.array(levels)[proba.argmax(1)]
+                m = {"balanced_accuracy": float(balanced_accuracy_score(y, pred))}
+                print(f"{model:8} {name:9} {m['balanced_accuracy']:17.3f}")
+            tag = "final" if args.final_test else "dev"
+            out = RESULTS / f"baseline_{args.task}_{model}_{name}_{tag}_seed{args.seed}.json"
+            out.write_text(json.dumps({"method": f"baseline {model} ({name} features)", "task": args.task,
+                                       "split": tag, "seed": args.seed, **m}, indent=1))
+    print(f"\nchance: exact day {1 / len(levels):.2f}" + (", young/old 0.50, ordering 0.50" if args.task == "age" else ""))
+    print(f"results saved in {RESULTS}/")
 
 
 if __name__ == "__main__":

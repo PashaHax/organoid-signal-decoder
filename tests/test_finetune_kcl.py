@@ -58,8 +58,15 @@ def test_learns_bursty_vs_steady_wells(tmp_path):
     ckpt = tmp_path / "enc.pt"
     enc = SpikeEncoder(d=16, depth=1, heads=2, dropout=0.0)
     torch.save({"config": enc.config, "state_dict": enc.state_dict()}, ckpt)
-    args = argparse.Namespace(seed=0, init="scratch", ckpt=ckpt, freeze=False, lr=3e-3, steps=60, batch_size=16,
+    args = argparse.Namespace(seed=0, model="encoder", init="scratch", ckpt=ckpt, freeze=False, lr=3e-3, steps=60, batch_size=16,
                               n_bins=200, log_every=1000)
     model = train_fold(train, 2, args, "cpu")
     test = [bursty(100), well(1, 0.05, seed=200)]
     assert predict_wells(model, test, 200, "cpu").argmax(1).tolist() == [0, 1]
+
+
+def test_cnn_competitor_runs_on_fixed_channels():
+    from src.training.finetune_kcl import CNNClassifier
+    model = CNNClassifier(16, 4).eval()
+    out = predict_wells(model, [well(0, 0.1), well(1, 0.3, seed=1)], 500, "cpu", max_windows=2)
+    assert out.shape == (2, 4)
