@@ -54,16 +54,26 @@ def main() -> None:
         print(f"DANDI:{args.dandiset_id} v{ds.version_id}: {len(assets)} files, {len(assets) - len(todo)} "
               f"already converted, {len(todo)} to do ({sum(a.size for a, _, _ in todo) / 1e9:.0f} GB)", flush=True)
 
-        def fetch(item):
+        def fetch(item, attempts: int = 4):
+            """Download with retries (30 s, 60 s, 120 s waits) to ride out short network drops."""
             a, dest, _ = item
-            if not (dest.exists() and dest.stat().st_size == a.size):
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                a.download(dest)
-            if dest.stat().st_size != a.size:
-                raise OSError(f"size {dest.stat().st_size} != {a.size}")
-            return time.time()
+            for attempt in range(1, attempts + 1):
+                try:
+                    if not (dest.exists() and dest.stat().st_size == a.size):
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        a.download(dest)
+                    if dest.stat().st_size != a.size:
+                        raise OSError(f"size {dest.stat().st_size} != {a.size}")
+                    return time.time()
+                except Exception as e:
+                    if attempt == attempts:
+                        raise
+                    print(f"  {a.path}: download failed ({type(e).__name__}), retry {attempt}/{attempts - 1} "
+                          f"in {30 * 2 ** (attempt - 1)} s", flush=True)
+                    dest.unlink(missing_ok=True)
+                    time.sleep(30 * 2 ** (attempt - 1))
 
-        failed = []
+        failed, streak, converted = [], 0, 0
         with ThreadPoolExecutor(max_workers=1) as pool:  # download the next file while converting this one
             nxt = pool.submit(fetch, todo[0]) if todo else None
             for i, (a, dest, out) in enumerate(todo, 1):
@@ -76,15 +86,22 @@ def main() -> None:
                     rec.save(out)
                     print(f"[{i}/{len(todo)}] {a.path}: {rec.n_units} units, {rec.n_spikes} spikes, age {rec.meta.age}, "
                           f"waited {t1 - t0:.0f} s for download, convert {time.time() - t1:.0f} s", flush=True)
+                    streak, converted = 0, converted + 1
                 except Exception as e:  # keep going; unconverted files are retried next run
                     failed.append(a.path)
+                    streak += 1
                     print(f"[{i}/{len(todo)}] ERROR {a.path}: {type(e).__name__}: {e}", flush=True)
+                    if streak >= 3:  # e.g. the laptop left the network: stop rather than fail every file
+                        print("3 files in a row failed even after retries; stopping. Rerun later to continue.", flush=True)
+                        if nxt is not None:
+                            nxt.cancel()
+                        break
                     if nxt is None and i < len(todo) or (nxt is not None and nxt.done() and nxt.exception()):
                         nxt = pool.submit(fetch, todo[i]) if i < len(todo) else None
                 finally:
                     if not args.keep_raw and dest.exists():
                         dest.unlink()
-        print(f"done: {len(todo) - len(failed)} converted, {len(failed)} failed {failed}", flush=True)
+        print(f"done: {converted} converted, {len(failed)} failed {failed}, {len(todo) - converted - len(failed)} not tried", flush=True)
 
 
 if __name__ == "__main__":
