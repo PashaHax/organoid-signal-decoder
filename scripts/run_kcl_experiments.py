@@ -1,15 +1,18 @@
 """Run every KCL training variant with several seeds, then summarize mean +/- SD across seeds.
 
 Variants: pretrained encoder (full fine-tune), same model from random weights (does
-pretraining help?), pretrained but frozen (only pooling + head learn), and a standard
-fixed-channel CNN as a competitor. Each run is the full leave-one-batch-out evaluation of
-src.training.finetune_kcl. Stops at the first run that fails. Works the same on macOS, Linux
-and Windows. Pass --ckpt 'checkpoints/enc_multi_excl{batch}.pt' to use per-fold encoders.
+pretraining help?), pretrained but frozen (only pooling + head learn), a standard
+fixed-channel CNN as a competitor, and the same three encoder variants as whole-well
+models (well_*: one prediction from all of a well's windows). Each run is the full
+leave-one-batch-out evaluation of src.training.finetune_kcl. Stops at the first run that
+fails. Works the same on macOS, Linux and Windows. Pass --ckpt 'checkpoints/enc_multi_excl{batch}.pt'
+to use per-fold encoders.
 
 Usage:
     python scripts/run_kcl_experiments.py                 # full runs, seeds 0 1 2 (for the GPU laptop)
     python scripts/run_kcl_experiments.py --quick         # 100 steps, 6 windows per well: checks only
     python scripts/run_kcl_experiments.py --seeds 0 --variants pretrained scratch
+    python scripts/run_kcl_experiments.py --variants well_scratch well_pretrained well_frozen
 """
 
 from __future__ import annotations
@@ -31,9 +34,14 @@ VARIANTS = {
     "scratch": ["--init", "scratch"],
     "frozen": ["--init", "pretrained", "--freeze"],
     "cnn": ["--model", "cnn"],  # standard fixed-channel CNN, a competitor
+    "well_pretrained": ["--model", "well", "--init", "pretrained"],  # whole-well model, same three inits
+    "well_scratch": ["--model", "well", "--init", "scratch"],
+    "well_frozen": ["--model", "well", "--init", "pretrained", "--freeze"],
 }
 ARGS = {"pretrained": ("encoder", "pretrained", False), "scratch": ("encoder", "scratch", False),
-        "frozen": ("encoder", "pretrained", True), "cnn": ("cnn", "pretrained", False)}
+        "frozen": ("encoder", "pretrained", True), "cnn": ("cnn", "pretrained", False),
+        "well_pretrained": ("well", "pretrained", False), "well_scratch": ("well", "scratch", False),
+        "well_frozen": ("well", "pretrained", True)}
 RESULTS = Path("data/processed/kcl/results")
 
 
@@ -65,7 +73,7 @@ def main() -> None:
         tag, _ = run_label(*ARGS[v], ckpt)
         runs = [json.loads((out / result_name(args.task, tag, split, s)).read_text()) for s in args.seeds]
         cols = ", ".join(f"{k} {np.mean([r[k] for r in runs]):.3f} +/- {np.std([r[k] for r in runs]):.3f}" for k in keys)
-        print(f"  {v:10} {cols}   (per seed: {[round(r['balanced_accuracy'], 3) for r in runs]})")
+        print(f"  {v:15} {cols}   (per seed: {[round(r['balanced_accuracy'], 3) for r in runs]})")
 
 
 if __name__ == "__main__":

@@ -2,14 +2,17 @@
 
 For each held-out batch: start from the pretrained encoder (or random weights), put a
 linear head on its pooled embedding, and train on random windows from the other batches'
-wells, with every cell line sampled equally often. A test well is predicted by averaging
-logits over all its non-overlapping windows. Same wells and folds as
+wells, with every class sampled equally often. A test well is predicted by averaging
+logits over all its non-overlapping windows. With --model well, the encoder's window
+embeddings are combined across a whole well by attention instead (WholeWellClassifier),
+so the model judges minutes of recording, not 5 s. Same wells and folds as
 scripts/kcl_baseline.py, so the two are directly comparable.
 
 Usage:
     python -m src.training.finetune_kcl                     # pretrained init, full fine-tune
     python -m src.training.finetune_kcl --init scratch      # same model, random weights
     python -m src.training.finetune_kcl --freeze            # only pooling + head train
+    python -m src.training.finetune_kcl --model well        # one prediction from all of a well's windows
 """
 
 from __future__ import annotations
@@ -87,12 +90,49 @@ class WellClassifier(nn.Module):
         return self.head(self.encoder.embed(t["counts"], t["rate"], t["unit_mask"], t["pos"], t["has_pos"]))
 
 
-@torch.no_grad()
-def predict_wells(model: WellClassifier, data: list[WellData], n_bins: int, device, batch_size: int = 64,
-                  max_windows: int | None = None) -> np.ndarray:
-    """Mean logits over the non-overlapping windows of each well: (n_wells, n_classes).
+class WholeWellClassifier(nn.Module):
+    """Whole-well model: the encoder embeds each window, then attention across all of a well's windows.
 
-    All windows by default; max_windows keeps that many, evenly spaced (for quick checks only).
+    Most 5 s windows of a KCL well are empty (45-77% have no spikes, depending on the day), and
+    the timing features that carry the baseline (bursts, synchrony) need minutes of recording,
+    so the decision is made per well, not per window. Windows get no time position, so any
+    number of windows in any order works (other labs record for other lengths). Training sees a
+    random sample of windows per well; prediction uses all of them.
+    """
+
+    def __init__(self, encoder: SpikeEncoder, n_classes: int, dropout: float = 0.2) -> None:
+        super().__init__()
+        d = encoder.config["d"]
+        self.encoder = encoder
+        self.mix = nn.TransformerEncoderLayer(d, encoder.config["heads"], 4 * d, 0.1, activation="gelu",
+                                              batch_first=True, norm_first=True)
+        self.pool = nn.Linear(d, 1)
+        self.head = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout), nn.Linear(d, n_classes))
+
+    def embed_windows(self, t: dict) -> torch.Tensor:
+        """One vector per window: (n_windows, d)."""
+        return self.encoder.embed(t["counts"], t["rate"], t["unit_mask"], t["pos"], t["has_pos"])
+
+    def classify(self, z: torch.Tensor) -> torch.Tensor:
+        """Window embeddings (n_wells, n_windows, d) -> logits (n_wells, n_classes)."""
+        h = self.mix(z)
+        a = self.pool(h).softmax(1)
+        return self.head((a * h).sum(1))
+
+    def forward(self, t: dict, n_wells: int) -> torch.Tensor:
+        """t holds n_wells equal groups of windows, one well after another."""
+        z = self.embed_windows(t)
+        return self.classify(z.reshape(n_wells, -1, z.shape[-1]))
+
+
+@torch.no_grad()
+def predict_wells(model: nn.Module, data: list[WellData], n_bins: int, device, batch_size: int = 64,
+                  max_windows: int | None = None) -> np.ndarray:
+    """Logits per well from its non-overlapping windows: (n_wells, n_classes).
+
+    Window-level models: mean logits over the windows. WholeWellClassifier: one prediction from
+    all the window embeddings together. All windows by default; max_windows keeps that many,
+    evenly spaced (for quick checks only).
     """
     model.eval()
     out = []
@@ -100,9 +140,13 @@ def predict_wells(model: WellClassifier, data: list[WellData], n_bins: int, devi
         starts = list(range(0, d.counts.shape[1] - n_bins + 1, n_bins))
         if max_windows and len(starts) > max_windows:
             starts = [starts[i] for i in np.linspace(0, len(starts) - 1, max_windows).round().astype(int)]
-        logits = [model(stack([(d, s) for s in chunk], n_bins, device)).cpu()
-                  for chunk in (list(starts)[i : i + batch_size] for i in range(0, len(starts), batch_size))]
-        out.append(torch.cat(logits).mean(0).numpy())
+        chunks = (stack([(d, s) for s in starts[i : i + batch_size]], n_bins, device)
+                  for i in range(0, len(starts), batch_size))
+        if isinstance(model, WholeWellClassifier):
+            z = torch.cat([model.embed_windows(t) for t in chunks])
+            out.append(model.classify(z[None])[0].cpu().numpy())
+        else:
+            out.append(torch.cat([model(t).cpu() for t in chunks]).mean(0).numpy())
     model.train()
     return np.stack(out)
 
@@ -127,8 +171,9 @@ def run_label(model: str, init: str, freeze: bool, ckpt: str) -> tuple[str, str]
     if model == "cnn":
         return "cnn", "CNN (fixed channels)"
     enc = Path(str(ckpt).replace("{batch}", "fold")).stem
-    tag = f"{init}{'_frozen' if freeze else ''}" + (f"_{enc}" if init == "pretrained" else "")
-    name = f"spike encoder, {'frozen ' if freeze else ''}{init}" + (f" ({enc})" if init == "pretrained" else "")
+    prefix, kind = ("well_", "whole-well encoder") if model == "well" else ("", "spike encoder")
+    tag = f"{prefix}{init}{'_frozen' if freeze else ''}" + (f"_{enc}" if init == "pretrained" else "")
+    name = f"{kind}, {'frozen ' if freeze else ''}{init}" + (f" ({enc})" if init == "pretrained" else "")
     return tag, name
 
 
@@ -148,7 +193,8 @@ def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device, arch
     if freeze:  # linear probe: only the (untrained-by-pretraining) pooling and the head learn
         for name, p in encoder.named_parameters():
             p.requires_grad = name.startswith("pool.")
-    return WellClassifier(encoder, n_classes).to(device)
+    classifier = WholeWellClassifier if arch == "well" else WellClassifier
+    return classifier(encoder, n_classes).to(device)
 
 
 def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClassifier:
@@ -165,14 +211,17 @@ def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClass
     by_class = [np.flatnonzero(labels == c) for c in range(n_classes) if (labels == c).any()]
     loss_fn = nn.CrossEntropyLoss()
     running = 0.0
+    well_level = args.model == "well"
     for step in range(1, args.steps + 1):
-        items = []
-        for _ in range(args.batch_size):  # equal weight per cell line, then a random well and window
-            d = train[rng.choice(by_class[rng.integers(len(by_class))])]
-            items.append((d, int(rng.integers(0, d.counts.shape[1] - args.n_bins + 1))))
+        items, labels = [], []
+        for _ in range(args.wells_per_batch if well_level else args.batch_size):
+            d = train[rng.choice(by_class[rng.integers(len(by_class))])]  # equal weight per class, then a random well
+            labels.append(d.label)
+            for _ in range(args.windows_per_well if well_level else 1):  # random windows from that well
+                items.append((d, int(rng.integers(0, d.counts.shape[1] - args.n_bins + 1))))
         t = stack(items, args.n_bins, device)
-        y = torch.tensor([d.label for d, _ in items], device=device)
-        loss = loss_fn(model(t), y)
+        y = torch.tensor(labels, device=device)
+        loss = loss_fn(model(t, len(labels)) if well_level else model(t), y)
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -188,8 +237,10 @@ def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClass
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--task", choices=TASKS, default="age", help="age = days post dissociation (main task)")
-    p.add_argument("--model", choices=["encoder", "cnn"], default="encoder",
-                   help="encoder = our channel-count-independent model; cnn = standard fixed-channel CNN competitor")
+    p.add_argument("--model", choices=["encoder", "well", "cnn"], default="encoder",
+                   help="encoder = our channel-count-independent model, one prediction per window, averaged per well;\n"
+                        "well = same encoder + attention across all of a well's windows (WholeWellClassifier);\n"
+                        "cnn = standard fixed-channel CNN competitor")
     p.add_argument("--init", choices=["pretrained", "scratch"], default="pretrained")
     p.add_argument("--ckpt", default="checkpoints/spike_encoder.pt",
                    help="Pretrained encoder. '{batch}' is replaced per fold by the held-out batch (or 'final'),\n"
@@ -199,7 +250,10 @@ def main() -> None:
     p.add_argument("--include-treated", action="store_true")
     p.add_argument("--n-bins", type=int, default=500, help="Window length in 10 ms bins (500 = 5 s)")
     p.add_argument("--steps", type=int, default=2000)
-    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--batch-size", type=int, default=32, help="Windows per step (window-level models)")
+    p.add_argument("--wells-per-batch", type=int, default=8, help="--model well: wells per step")
+    p.add_argument("--windows-per-well", type=int, default=8,
+                   help="--model well: random windows per well per step (8 x 5 s = 40 s of each well)")
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--log-every", type=int, default=250)
     p.add_argument("--seed", type=int, default=0)
@@ -220,7 +274,7 @@ def main() -> None:
     batch = np.array([d.well.batch for d in data])
     dpd = np.array([d.well.dpd for d in data])
     print(f"task {args.task}: {len(data)} wells, classes {classes}, batches {sorted(set(batch))}, device {device}, "
-          f"init {args.init}{' (frozen)' if args.freeze else ''}")
+          f"model {args.model}, init {args.init}{' (frozen)' if args.freeze else ''}")
 
     pred = np.full(len(data), -1)
     proba = np.zeros((len(data), len(classes)))
