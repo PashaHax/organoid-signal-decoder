@@ -6,7 +6,7 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 
 1. Put your name next to the task in the group chat so two people don't take the same one.
 2. Make a branch: `git checkout -b yourname/task-name`
-3. Only touch the files listed under **Files** for your task. Don't edit `src/data/` or `src/models/`; that code is changing a lot right now.
+3. Only touch the files listed under **Files** for your task. Don't edit `src/data/`, `src/models/` or `src/training/`; that code is changing a lot right now.
 4. Run `pytest` before pushing. It should still pass.
 5. Push your branch and open a pull request on GitHub. Don't push straight to `main`.
 
@@ -14,14 +14,17 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 
 ## 1. Literature notes
 
-**Time:** 3-5 hours · **Coding:** none
+**Time:** 4-7 hours (two people can split the list) · **Coding:** none
 
 Read the papers behind our datasets and write a one-page summary of each, so the team (and the final report) has the background in one place.
 
-Papers:
-- Sharf et al. 2022, *Functional neuronal circuitry and oscillatory dynamics in human brain organoids*, Nature Communications
-- The paper behind DANDI:001336 (*Neuromodulation in neural organoids with shell MEAs*; the dataset page on dandiarchive.org links it)
-- The paper behind DANDI:001603 (*Preconfigured neuronal firing sequences in human brain organoids*, Nature Neuroscience)
+Papers (updated 2026-10-03; most important first):
+- Pavlinek et al. 2026, Cell Reports Methods (preprint: bioRxiv 10.1101/2025.03.24.644896): the **KCL** dataset, our main labeled data. Pay attention to what they say about batch and donor effects and how activity changes with age.
+- The paper behind DANDI:001872 (the dataset page on dandiarchive.org links it): our **cross-lab age test**
+- The paper behind DANDI:001603 (*Preconfigured neuronal firing sequences in human brain organoids*, Nature Neuroscience): pretraining data
+- Mossink et al. 2021 (the Mendeley Data page, doi:10.17632/bvt5swtc5h.1, links it): pretraining data
+- The paper behind DANDI:001336 (*Neuromodulation in neural organoids with shell MEAs*; the dataset page links it)
+- Optional: Sharf et al. 2022, *Functional neuronal circuitry and oscillatory dynamics in human brain organoids*, Nature Communications
 
 For each paper, answer:
 - What question were they trying to answer?
@@ -30,7 +33,7 @@ For each paper, answer:
 - One thing that matters for our project (a preprocessing step, a metric, a known problem)
 
 **Files:** `docs/literature.md`
-**Done when:** all three papers summarized, each with a citation and link.
+**Done when:** the first five papers are summarized, each with a citation and link.
 
 ---
 
@@ -41,6 +44,8 @@ For each paper, answer:
 Write a plain-English glossary for someone who has never seen neuroscience data. Aim for 20-25 terms, 1-3 sentences each.
 
 Start with: organoid, MEA, HD-MEA, electrode, channel, sampling rate, spike, action potential, firing rate, burst, network burst, synchrony, bandpass filter, threshold detection, stimulation artifact, evoked response, spontaneous activity, NWB, DANDI, spike sorting, held-out test set, leave-one-out cross-validation, self-supervised pretraining, out-of-distribution.
+
+Added 2026-10-03 (these now come up in our results): days post dissociation, batch / batch effect, leave-one-batch-out, balanced accuracy, baseline model, logistic regression, fine-tuning, attention (in a neural network).
 
 **Files:** `docs/glossary.md`
 **Done when:** every term above is defined, in alphabetical order.
@@ -126,18 +131,115 @@ Functions in `src/data/preprocessing.py`:
 
 **Time:** 2-3 hours · **Coding:** run one command
 
-Look into DANDI datasets we haven't checked yet and record what's in them. This helps decide what to use for pretraining later.
+Look into public datasets we haven't checked yet and record what's in them. This helps decide what to use for pretraining and, most of all, for a **second cross-lab age test**.
 
-Datasets: **001872**, **001374**, **001850**
+Datasets (updated 2026-10-03: 001872 is now fully converted, and 001374 / 001850 were already checked, see `data/datasets.md`):
+- **Tampere comparative MEA dataset** (Kapucu et al., Scientific Data 2022, hosted on GIN): human stem-cell-derived neurons recorded across maturation on Axion MEAs, the same hardware as KCL
+- **Sharf et al. organoid data on Dryad** (doi:10.25349/D9031Z): human organoids at 5-8 months, MaxOne HD-MEA, same group as DANDI:001603
+- **DANDI:001611**: rat cultures, spike data
 
 For each one, fill in:
 - Title and link
 - Published or draft version
 - Species, and whether it's organoids, slices, or cultures
 - Recording hardware and electrode count (check the dataset page or paper)
-- Number of subjects and files, total size (`python scripts/download_dandi.py <id> --list`, which downloads nothing)
-- Any labels or conditions visible in file names (drugs, stimulation, ages)
+- Number of subjects and files, total size (for DANDI: `python scripts/download_dandi.py <id> --list`, which downloads nothing; for GIN and Dryad, read the dataset page; don't download anything)
+- Any labels or conditions visible in file names or metadata (drugs, stimulation, **age / days in culture**)
+- Is the data raw voltage, spike times, or only summary metrics?
 - Your verdict: useful for pretraining, testing, or not useful, and why
 
 **Files:** `docs/dataset_scouting.md` (not `data/datasets.md`)
 **Done when:** all three datasets have a completed entry.
+
+---
+
+# Model plan: beat the 0.43 developmental-age baseline
+
+Written 2026-10-03, after the first full GPU runs. These tasks change the model, so they need a GPU (or patience) and the processed data; coordinate with Guri before starting one. Results go in `docs/experiments.md`.
+
+## Where we are
+
+Task: predict a KCL well's age (day 6, 15, 22 or 29 after dissociation) from a batch the model never trained on. Score: exact-day balanced accuracy, chance 0.25.
+
+| Method | Exact day |
+|---|---|
+| Baseline: logistic regression on our 9 activity features | **0.429** |
+| Spike encoder, from scratch | 0.363 |
+| Spike encoder, pretrained on 001603 (fine-tuned or frozen) | 0.336 |
+| Standard CNN | 0.317 |
+
+Every network gets day 6 right (~80%) and is at chance on days 15-29. **Why** (`python scripts/kcl_window_diagnostic.py`, no training needed):
+- The networks see 5 s windows, and 45-77% of 5 s KCL windows contain no spikes at all. The same baseline limited to 5 s windows drops to 0.347, the networks' level; with 30 s windows it is back to 0.422.
+- Rates alone (which the networks already get) give the baseline 0.347. The timing features (bursts, network bursts, synchrony, ISI regularity) give 0.434. They need minutes of recording.
+
+So the model has to judge minutes of recording, not 5 s. Making the network bigger won't fix that.
+
+## Rules for every experiment
+
+These keep a win real. With only two development folds, trying many variants will eventually "beat" 0.43 by luck, and reviewers know it.
+1. **Write the experiment down before running it**: one line in the Notes of `docs/experiments.md` saying what you'll change and what you expect.
+2. **Log every run, including failures.** Full runs go to `data/processed/kcl/results/full/`, then `python scripts/summarize_kcl_results.py`. Never delete a bad result.
+3. **Three seeds** (`scripts/run_kcl_experiments.py` does this) and compare against the baseline on the same wells.
+4. **Never touch KCL batch 3** (no `--final-test`) and never train or pretrain on DANDI:001872. Batch 3 is scored once, at the end, with the model we pick on batches 1-2.
+5. Keep a count of how many variants we tried; the final report states it.
+
+## 8. Score the whole-well model
+
+**Owner:** Guri (RTX laptop) · **Status:** code done (`--model well`), not yet scored
+
+The encoder embeds each 5 s window, then attention across all of a well's windows makes one prediction per well (`WholeWellClassifier` in `src/training/finetune_kcl.py`).
+
+```bash
+python scripts/run_kcl_experiments.py --variants well_scratch well_pretrained well_frozen
+```
+
+**Done when:** three rows in `docs/experiments.md`, and a note on whether days 15-29 improved.
+
+## 9. Pretrain on all data, one encoder per fold
+
+**Owner:** Guri (Mac) · **Status:** in progress
+
+Pretrain on 001603 + Mossink + KCL, leaving out each fold's test batch (batch 3 is always left out), then score both window-level and whole-well models with them:
+
+```bash
+python -m src.training.pretrain --datasets 001603 mossink2021 kcl --exclude-kcl-batch 1 --out checkpoints/enc_multi_excl1.pt
+python -m src.training.pretrain --datasets 001603 mossink2021 kcl --exclude-kcl-batch 2 --out checkpoints/enc_multi_excl2.pt
+python scripts/run_kcl_experiments.py --variants pretrained frozen well_pretrained well_frozen --ckpt "checkpoints/enc_multi_excl{batch}.pt"
+```
+
+**Done when:** pretraining validation is reported (does memorisation stop?) and the four variants are in `docs/experiments.md`.
+
+## 10. Augmentation against overfitting
+
+Only 288 training wells per fold; pretrained weights fit them fast (training loss ~0.8 vs ~1.0 from scratch) yet score worse on the held-out batch. Add optional augmentation during fine-tuning: randomly drop electrodes, jitter each unit's average rate, randomly subsample windows. Behind a new flag (`--augment`) so existing results stay reproducible.
+
+**Files:** `src/training/finetune_kcl.py`, `tests/test_finetune_kcl.py`
+**Done when:** tests pass, and 3-seed results with and without `--augment` are logged.
+
+## 11. Ordinal age loss
+
+Age is ordered, but the current loss treats "day 15 called day 29" the same as "day 15 called day 22". Try an ordinal loss (predict "older than day 6 / 15 / 22" as three yes/no outputs, converted back to class probabilities so all age measures still work). Should help within-one, ordering and error in days most.
+
+**Files:** `src/training/finetune_kcl.py` (new `--loss ordinal` flag), tests
+**Done when:** 3-seed results logged next to the plain loss.
+
+## 12. Pretraining for long timescales
+
+Pretraining only predicts hidden spikes inside one window, but age shows up over minutes. Design a pretraining task for the whole-well model (e.g. two random sets of windows from the same recording should get similar embeddings). **Risk:** it may learn to recognise the plate or batch instead of age. Check that before trusting any gain: test whether the embeddings predict the plate.
+
+**Files:** `src/training/pretrain.py` (new option), tests. Discuss the design with Guri first.
+**Done when:** a written design, then results with the plate check.
+
+## 13. Network + features
+
+Give the head the baseline's 9 whole-recording features next to the network's embedding. If that beats the features alone (0.429), the network demonstrably adds information. That's a fair, reportable result even if the network alone doesn't win.
+
+**Files:** `src/training/finetune_kcl.py` (new flag), tests
+**Done when:** 3-seed results logged, compared with logistic regression on the 9 features alone.
+
+## 14. Rules for the cross-lab age test (DANDI:001872)
+
+Before anything is run on 001872, write down exactly how the test works, so it can't be adjusted after seeing results. KCL ages are 6-29 days after dissociation; 001872 ages are 41-75 days, and its activity *falls* after day 57 while KCL's rises, so "more activity = older" fails there. Exact-day classes don't transfer; ordering of the same organoid's recordings across days probably does (days 52-75, `sample-well000..023`). Decide: which recordings count, which measure is the headline, what counts as success, and which models get tested (all of them, once).
+
+**Files:** `docs/cross_lab_test.md`
+**Done when:** the team agrees on the rules, before any model is run on 001872.
