@@ -32,7 +32,7 @@ from sklearn.metrics import accuracy_score, balanced_accuracy_score
 from torch import nn
 
 from src.data.kcl import FEATURES, TASKS, KCLWell, age_metrics, batch_folds, select_wells, task_label, well_features
-from src.data.pretrain import recording_rates
+from src.data.pretrain import RATE_FLOOR, recording_rates
 from src.models.cnn import SpikeCNN
 from src.models.spike_encoder import SpikeEncoder
 from src.training.pretrain import load_encoder
@@ -83,6 +83,26 @@ def stack(items: list[tuple[WellData, int]], n_bins: int, device) -> dict[str, t
         t["rate"][b, :n], t["pos"][b, :n] = d.rate, d.pos
         t["unit_mask"][b, :n], t["has_pos"][b] = True, d.has_pos
     return {k: torch.from_numpy(v).to(device) for k, v in t.items()}
+
+
+def augment_batch(t: dict[str, torch.Tensor], n_wells: int, p_drop: float = 0.2,
+                  keep_range: tuple[float, float] = (0.7, 1.0)) -> dict[str, torch.Tensor]:
+    """Training-only changes to a batch of n_wells equal groups of windows (one group per well).
+
+    Electrode dropout: each electrode is hidden with probability p_drop, the same ones in all of a
+    well's windows, never all of a well's electrodes. Spike thinning: every spike is kept with a
+    probability q drawn per well from keep_range, and the unit rates the model sees are scaled by q
+    to match, as if the detector had been less sensitive (sensitivity varies between plates and labs).
+    """
+    B, U, _ = t["counts"].shape
+    K, dev = B // n_wells, t["counts"].device
+    q = torch.empty(n_wells, device=dev).uniform_(*keep_range).repeat_interleave(K)
+    counts = torch.binomial(t["counts"], q[:, None, None].expand_as(t["counts"]))
+    real = t["unit_mask"].view(n_wells, K, U)[:, 0]  # the same electrodes in every window of a well
+    keep = (torch.rand(n_wells, U, device=dev) >= p_drop) & real
+    keep = torch.where(keep.any(1, keepdim=True), keep, real).repeat_interleave(K, 0)  # never drop them all
+    return {**t, "counts": counts * keep[..., None], "unit_mask": keep,
+            "rate": torch.where(keep, (t["rate"] * q[:, None]).clamp(min=RATE_FLOOR), t["rate"])}
 
 
 class WellClassifier(nn.Module):
@@ -207,7 +227,7 @@ class CNNClassifier(nn.Module):
 
 
 def run_label(model: str, init: str, freeze: bool, ckpt: str, encoder_lr_scale: float = 1.0,
-              features: bool = False, ordinal: bool = False) -> tuple[str, str]:
+              features: bool = False, ordinal: bool = False, augment: bool = False) -> tuple[str, str]:
     """(file tag, readable method name) for a run; pretrained runs name their checkpoint so they never collide."""
     if model == "cnn":
         return "cnn", "CNN (fixed channels)"
@@ -221,6 +241,8 @@ def run_label(model: str, init: str, freeze: bool, ckpt: str, encoder_lr_scale: 
         tag, name = tag + "_feat", name + f" + {len(FEATURES)} activity features"
     if ordinal:
         tag, name = tag + "_ord", name + ", ordinal head"
+    if augment:
+        tag, name = tag + "_aug", name + ", augmented"
     return tag, name
 
 
@@ -289,6 +311,8 @@ def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClass
             for _ in range(args.windows_per_well if well_level else 1):  # random windows from that well
                 items.append((d, int(rng.integers(0, d.counts.shape[1] - args.n_bins + 1))))
         t = stack(items, args.n_bins, device)
+        if getattr(args, "augment", False):
+            t = augment_batch(t, len(labels))
         y = torch.tensor(labels, device=device)
         if well_level:
             feats = torch.as_tensor(np.stack([d.feats for d in chosen]), device=device) if use_features else None
@@ -324,6 +348,8 @@ def main() -> None:
                    help="Encoder weights learn at lr x this (e.g. 0.1 = gentler fine-tuning); its pooling keeps lr")
     p.add_argument("--features", action="store_true",
                    help="--model well: add the baseline's 9 whole-recording activity features as a linear term in the head")
+    p.add_argument("--augment", action="store_true",
+                   help="Training only: electrode dropout (0.2, same electrodes per well) and spike thinning (keep 70-100%%)")
     p.add_argument("--loss", choices=["ce", "ordinal"], default="ce",
                    help="ce = one logit per class; ordinal = --model well with a proportional-odds head (age score +\n"
                         "ordered thresholds), for ordered labels like days")
@@ -387,7 +413,7 @@ def main() -> None:
               "by_day": {int(d): float(accuracy_score(y[done & (dpd == d)], pred[done & (dpd == d)]))
                          for d in sorted(set(dpd[done]))}}
     tag, result["method"] = run_label(args.model, args.init, args.freeze, args.ckpt, args.encoder_lr_scale, args.features,
-                                      args.loss == "ordinal")
+                                      args.loss == "ordinal", args.augment)
     # Per-well class probabilities (test wells of every fold), so predictions can be combined later (scripts/kcl_ensemble.py)
     result["per_well"] = [{"session": data[i].well.session, "subject": data[i].well.subject, "dpd": int(dpd[i]),
                            "proba": [round(float(v), 6) for v in proba[i]]} for i in np.flatnonzero(done)]

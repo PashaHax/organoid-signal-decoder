@@ -142,6 +142,26 @@ def test_ordinal_head_gives_valid_ordered_probabilities():
     assert run_label("well", "pretrained", True, "checkpoints/enc_multi_excl{batch}.pt", ordinal=True)[0].endswith("_ord")
 
 
+def test_augment_batch_drops_electrodes_per_well_and_thins_spikes():
+    from src.training.finetune_kcl import augment_batch
+    torch.manual_seed(0)
+    a, b = well(0, 0.5, n_units=16), well(1, 0.5, n_units=3, seed=1)
+    K = 4
+    t = stack([(a, s) for s in range(0, 2000, 500)] + [(b, s) for s in range(0, 2000, 500)], 500, "cpu")
+    out = augment_batch(t, 2, p_drop=0.5)
+    assert out["counts"].shape == t["counts"].shape and (out["counts"] <= t["counts"]).all()
+    assert out["counts"].sum() < 0.95 * t["counts"].sum()  # thinning keeps 70-100% (and dropout removes more)
+    mask = out["unit_mask"].view(2, K, -1)
+    assert (mask == mask[:, :1]).all()  # the same electrodes in every window of a well
+    assert mask[:, 0].any(1).all()  # never all of a well's electrodes
+    assert not mask[1, 0, 3:].any()  # padding stays padding
+    assert (out["counts"][~out["unit_mask"]] == 0).all()
+    assert (out["rate"][out["unit_mask"]] <= t["rate"][out["unit_mask"]] + 1e-9).all()
+    assert run_label("well", "pretrained", True, "x.pt", augment=True)[0].endswith("_aug")
+    for _ in range(20):  # even at p_drop=1 a well keeps its electrodes rather than losing all of them
+        assert augment_batch(t, 2, p_drop=1.0)["unit_mask"].view(2, K, -1)[:, 0].any(1).all()
+
+
 def test_ensemble_averages_probabilities():
     import sys
     from pathlib import Path
