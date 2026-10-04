@@ -38,7 +38,8 @@ Generalization is the claim, so evaluation is built to test it:
 1. **Hold out whole organoid groups:** all recordings from one organoid stay in the same fold. For the KCL dataset this means **leave-one-batch-out** over batches 1 and 2 during development.
 2. **Leave-one-dataset-out:** during development, rotate which dataset is held out.
 3. **Fully held-out data, used once at the end:** KCL batch 3 (3 plates that share nothing with the other batches) and DANDI:001336 organoid SO1. Both are excluded in code from training, tuning, model selection, and pretraining. Results are reported **per organoid**.
-4. **Baselines first:** every network result is compared against a random forest on hand-made activity features, scored on exactly the same wells and folds.
+4. **Baselines first:** every network result is compared against standard models (logistic regression, random forest, gradient boosting) on hand-made activity features, scored on exactly the same wells and folds.
+5. **Every experiment is written down before it runs**, and every result is kept, including the ones that didn't work ([`docs/experiments.md`](docs/experiments.md)), so a win can't come from trying variants until one gets lucky.
 
 ## Data
 
@@ -49,15 +50,19 @@ Datasets, versions, split roles, and known quirks are tracked in [`data/datasets
 | **KCL** (King's College London, [figshare](https://doi.org/10.18742/30394168), CC0) | Dissociated human cerebral organoids, 6 cell lines, 3 batches, Axion 24-well plates; 48 plates = 1152 well recordings, days 6-37 after dissociation | Primary labeled data. **Main task: developmental age** |
 | **DANDI:001603** | Human and mouse organoids, MaxWell HD-MEA, curated spike-sorted units | Self-supervised pretraining |
 | **DANDI:001336** | Human organoids, shell MEA, electrical stimulation | Development (BO2, BO14); SO1 strictly held out |
+| **Mossink et al. 2021** ([Mendeley Data](https://doi.org/10.17632/bvt5swtc5h.1), CC-BY) | Human iPSC-derived neurons (2D), 18 lines incl. Kleefstra and MELAS, 24-well MEA, spike trains | Self-supervised pretraining |
+| **DANDI:001872** | Human organoids from a different lab, MaxTwo HD-MEA, ages 41-75 days | **Cross-lab age test**: never trained or pretrained on |
 
-Raw data is never committed. Each person downloads their own copy into `data/raw/` (gitignored). The converted spike data for all three datasets is only ~30 MB, so it can simply be copied between machines (see "Training on another machine" in `NOTES.md`).
+Raw data is never committed. Each person downloads their own copy into `data/raw/` (gitignored). The converted spike data is small enough to copy between machines (see "Training on another machine" in `NOTES.md`).
 
 ## Results so far
 
 - **Conversion is validated against vendor software.** Our Python reader for Axion `.raw` files returns exactly the same samples as Axion's official loader, and our per-well spike counts track the KCL authors' published counts (correlation of log counts 0.91-0.996 per plate on days 15-37; 0.81-0.96 on the very quiet day-6 plates).
 - **Cell line can't be predicted on an unseen batch** (balanced accuracy 0.13-0.14, chance 0.17), with our features or the authors' 83 published features. Batch effects outweigh cell-line differences.
-- **Developmental age can:** on unseen batches, about 0.39 balanced accuracy over days 6/15/22/29 (chance 0.25; development batches 1-2, stable across seeds), within one time point about 75% of the time. **This is the score the network has to beat.**
-- **Pretraining learns real structure:** on organoids it never saw, the encoder predicts hidden spikes better than each unit's average rate (+0.86 bits per spike) and better than a population-activity baseline (+0.15). After ~1000 steps it starts memorising the 001603 training organoids, so the best checkpoint is kept; adding KCL to pretraining is the planned fix.
+- **Developmental age can:** on unseen batches, logistic regression on our 9 activity features reaches **0.429** balanced accuracy over days 6/15/22/29 (chance 0.25; development batches 1-2), within one time point 75% of the time. **This is the score the network has to beat.**
+- **Seeing the whole recording matters.** Our first networks looked at 5 s windows and scored 0.32-0.36: most 5 s windows of these quiet wells contain no spikes, and the baseline limited to 5 s drops to the same level (0.347). The **whole-well model** (the same encoder, then attention across all of a well's windows) reaches **0.41**, and on the other age measures (within one time point, younger vs older, ordering a well's recordings by age, error in days) it is level with the baseline.
+- **Pretraining on more data stopped memorisation.** Pretrained on 001603 alone, the encoder memorised its 19 training organoids after ~1000 steps. Pretrained on 001603 + Mossink + KCL (one encoder per fold, never seeing that fold's test batch), validation kept improving to the end. It helps the whole-well model a little (0.400 to 0.409).
+- **Not there yet:** no network beats 0.429 on exact day so far (best 0.41-0.42). Averaging the network's and the baseline's predictions ties the baseline (0.430) and edges it on the other age measures. Days 15 and 22 are near chance for every method, including the baseline. Full log: [`docs/experiments.md`](docs/experiments.md).
 
 ## Setup
 
@@ -116,6 +121,13 @@ python scripts/kcl_baseline.py                      # developmental age from act
 python -m src.training.pretrain --steps 3000        # pretrain the encoder on 001603 -> checkpoints/spike_encoder.pt
 python scripts/run_kcl_experiments.py               # pretrained / from scratch / frozen, 3 seeds each, with a summary
 python scripts/run_kcl_experiments.py --quick       # short runs that only check the pipeline works
+
+# current best: pretrain one encoder per fold on all data, then the whole-well model on KCL age
+python -m src.training.pretrain --datasets 001603 mossink2021 kcl --exclude-kcl-batch 1 --out checkpoints/enc_multi_excl1.pt
+python -m src.training.pretrain --datasets 001603 mossink2021 kcl --exclude-kcl-batch 2 --out checkpoints/enc_multi_excl2.pt
+python scripts/run_kcl_experiments.py --variants well_frozen --ckpt "checkpoints/enc_multi_excl{batch}.pt"
+python scripts/kcl_window_diagnostic.py              # why 5 s windows aren't enough (no training)
+python scripts/summarize_kcl_results.py             # rank every result into docs/experiments.md
 ```
 
 **Serve the API:**
@@ -168,10 +180,11 @@ organoid-signal-decoder/
 - Per-well activity features and leave-one-batch-out baselines (cell line vs developmental age)
 - Channel-count-independent encoder with self-supervised pretraining (v2: rate input, 5 s windows)
 - KCL training script and experiment runner (pretrained vs from scratch vs frozen, multiple seeds)
+- Full GPU comparison: window-level encoder, CNN, whole-well model; per-fold pretraining on 001603 + Mossink + KCL
 
-**Next**
-- Full training runs on a GPU machine: does the encoder beat the 0.42 age baseline?
-- Pretrain on KCL as well (excluding each fold's held-out batch) to stop memorisation
+**Next** (plan and rules in [`docs/TASKS.md`](docs/TASKS.md), "Model plan")
+- Beat 0.429 on KCL age: augmentation, ordinal head, combining the network with the activity features
+- Write the rules for the cross-lab age test on DANDI:001872 before running anything on it
 - Check spike detection on the very quiet day-6 KCL recordings
 
 **Later**
