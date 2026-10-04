@@ -8,8 +8,8 @@ import torch
 
 from src.data.kcl import KCLWell
 from src.models.spike_encoder import SpikeEncoder
-from src.training.finetune_kcl import (WellClassifier, WellData, WholeWellClassifier, predict_wells, run_label, stack,
-                                       train_fold)
+from src.training.finetune_kcl import (FEATURE_LR_SCALE, WellClassifier, WellData, WholeWellClassifier, optimizer_groups,
+                                       predict_wells, run_label, stack, train_fold)
 
 
 def well(label, rate, n_units=16, n_bins=3000, seed=0):
@@ -86,6 +86,68 @@ def test_run_labels_keep_old_names_and_never_collide():
     assert run_label("encoder", "pretrained", True, ckpt)[0] == "pretrained_frozen_enc_multi_exclfold"
     tags = {run_label(m, i, f, ckpt)[0] for m in ("encoder", "well") for i in ("scratch", "pretrained") for f in (False, True)}
     assert len(tags) == 8 and "well_pretrained_enc_multi_exclfold" in tags
+    gentle = run_label("well", "pretrained", False, ckpt, encoder_lr_scale=0.1)
+    feats = run_label("well", "pretrained", True, ckpt, features=True)
+    assert gentle[0] == "well_pretrained_enc_multi_exclfold_elr0.1" and "encoder lr x0.1" in gentle[1]
+    assert feats[0] == "well_pretrained_frozen_enc_multi_exclfold_feat" and "9 activity features" in feats[1]
+    assert not {gentle[0], feats[0]} & tags
+
+
+def test_feature_term_is_linear_and_scaled_by_training_wells():
+    torch.manual_seed(0)
+    enc = SpikeEncoder(d=16, depth=1, heads=2, dropout=0.0)
+    assert not any(k.startswith("feat") for k in WholeWellClassifier(enc, 3).state_dict())  # unchanged without --features
+    model = WholeWellClassifier(enc, 3, n_features=9).eval()
+    train_feats = np.random.default_rng(0).normal(5.0, 2.0, (40, 9))
+    model.set_feature_scaling(train_feats)
+    assert np.allclose(model.feat_mean.numpy(), train_feats.mean(0), atol=1e-5)
+    z = torch.randn(1, 6, 16)
+    f = torch.as_tensor(train_feats[:1], dtype=torch.float32)
+    with torch.no_grad():
+        model.feat_head.weight.zero_()
+        base = model.classify(z, f)
+        model.feat_head.weight.fill_(1.0)
+        extra = model.classify(z, f) - base
+    expected = ((f - model.feat_mean) / model.feat_std).sum()
+    assert torch.allclose(extra, expected.expand(1, 3), atol=1e-5)
+
+
+def test_optimizer_groups_scale_encoder_and_features():
+    torch.manual_seed(0)
+    enc = SpikeEncoder(d=16, depth=1, heads=2, dropout=0.0)
+    model = WholeWellClassifier(enc, 3, n_features=9)
+    groups = {g["name"]: g for g in optimizer_groups(model, 1e-3, encoder_lr_scale=0.1)}
+    assert groups["encoder"]["lr"] == pytest.approx(1e-4) and groups["features"]["lr"] == pytest.approx(1e-3 * FEATURE_LR_SCALE)
+    rest = {id(p) for p in groups["rest"]["params"]}
+    assert all(id(p) in rest for p in enc.pool.parameters())  # pooling is never pretrained: full learning rate
+    assert all(id(p) not in rest for p in enc.blocks.parameters())
+    for name, p in enc.named_parameters():  # frozen: only the pooling and the new layers remain
+        p.requires_grad = name.startswith("pool.")
+    names = [g["name"] for g in optimizer_groups(model, 1e-3, encoder_lr_scale=0.1)]
+    assert names == ["features", "rest"]
+
+
+def test_whole_well_learns_from_features_when_spikes_carry_no_label(tmp_path):
+    """Spike trains are identical in distribution; only the activity features tell the classes apart."""
+    def with_feats(label, seed):
+        d = well(label, 0.05, seed=seed)
+        # Only feature 0 varies (and carries the label): pure-noise features would be blown up to the signal's
+        # scale by standardization and, with 12 training wells, fitted as if they mattered.
+        d.feats = np.zeros(9, np.float32)
+        d.feats[0] = (3.0 if label else -3.0) + np.random.default_rng(seed).normal(0, 0.5)
+        return d
+
+    train = [with_feats(i % 2, i) for i in range(12)]
+    torch.manual_seed(0)
+    ckpt = tmp_path / "enc.pt"
+    enc = SpikeEncoder(d=16, depth=1, heads=2, dropout=0.0)
+    torch.save({"config": enc.config, "state_dict": enc.state_dict()}, ckpt)
+    args = argparse.Namespace(seed=0, model="well", init="pretrained", ckpt=ckpt, freeze=True, lr=3e-3, steps=60,
+                              batch_size=16, wells_per_batch=4, windows_per_well=2, n_bins=200, log_every=1000,
+                              features=True, encoder_lr_scale=1.0)
+    model = train_fold(train, 2, args, "cpu")
+    test = [with_feats(0, 100), with_feats(1, 101)]
+    assert predict_wells(model, test, 200, "cpu").argmax(1).tolist() == [0, 1]
 
 
 @pytest.mark.parametrize("model", ["encoder", "well"])

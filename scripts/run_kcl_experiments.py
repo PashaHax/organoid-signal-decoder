@@ -3,7 +3,8 @@
 Variants: pretrained encoder (full fine-tune), same model from random weights (does
 pretraining help?), pretrained but frozen (only pooling + head learn), a standard
 fixed-channel CNN as a competitor, and the same three encoder variants as whole-well
-models (well_*: one prediction from all of a well's windows). Each run is the full
+models (well_*: one prediction from all of a well's windows), plus whole-well with gentler
+fine-tuning (well_gentle) and with the baseline's 9 features added (well_frozen_features). Each run is the full
 leave-one-batch-out evaluation of src.training.finetune_kcl. Stops at the first run that
 fails. Works the same on macOS, Linux and Windows. Pass --ckpt 'checkpoints/enc_multi_excl{batch}.pt'
 to use per-fold encoders.
@@ -37,11 +38,15 @@ VARIANTS = {
     "well_pretrained": ["--model", "well", "--init", "pretrained"],  # whole-well model, same three inits
     "well_scratch": ["--model", "well", "--init", "scratch"],
     "well_frozen": ["--model", "well", "--init", "pretrained", "--freeze"],
+    "well_gentle": ["--model", "well", "--init", "pretrained", "--encoder-lr-scale", "0.1"],  # gentler fine-tuning
+    "well_frozen_features": ["--model", "well", "--init", "pretrained", "--freeze", "--features"],  # + 9 features
 }
 ARGS = {"pretrained": ("encoder", "pretrained", False), "scratch": ("encoder", "scratch", False),
         "frozen": ("encoder", "pretrained", True), "cnn": ("cnn", "pretrained", False),
         "well_pretrained": ("well", "pretrained", False), "well_scratch": ("well", "scratch", False),
-        "well_frozen": ("well", "pretrained", True)}
+        "well_frozen": ("well", "pretrained", True), "well_gentle": ("well", "pretrained", False),
+        "well_frozen_features": ("well", "pretrained", True)}
+EXTRA = {"well_gentle": {"encoder_lr_scale": 0.1}, "well_frozen_features": {"features": True}}  # more run_label args
 RESULTS = Path("data/processed/kcl/results")
 
 
@@ -70,7 +75,7 @@ def main() -> None:
     ckpt = next((passthrough[i + 1] for i, a in enumerate(passthrough[:-1]) if a == "--ckpt"),
                 "checkpoints/spike_encoder.pt")
     for v in args.variants:
-        tag, _ = run_label(*ARGS[v], ckpt)
+        tag, _ = run_label(*ARGS[v], ckpt, **EXTRA.get(v, {}))
         runs = [json.loads((out / result_name(args.task, tag, split, s)).read_text()) for s in args.seeds]
         cols = ", ".join(f"{k} {np.mean([r[k] for r in runs]):.3f} +/- {np.std([r[k] for r in runs]):.3f}" for k in keys)
         print(f"  {v:15} {cols}   (per seed: {[round(r['balanced_accuracy'], 3) for r in runs]})")

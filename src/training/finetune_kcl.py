@@ -13,6 +13,8 @@ Usage:
     python -m src.training.finetune_kcl --init scratch      # same model, random weights
     python -m src.training.finetune_kcl --freeze            # only pooling + head train
     python -m src.training.finetune_kcl --model well        # one prediction from all of a well's windows
+    python -m src.training.finetune_kcl --model well --encoder-lr-scale 0.1   # gentler fine-tuning of the encoder
+    python -m src.training.finetune_kcl --model well --freeze --features     # network + the baseline's 9 features
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ import torch
 from sklearn.metrics import accuracy_score, balanced_accuracy_score
 from torch import nn
 
-from src.data.kcl import TASKS, KCLWell, age_metrics, batch_folds, select_wells, task_label
+from src.data.kcl import FEATURES, TASKS, KCLWell, age_metrics, batch_folds, select_wells, task_label, well_features
 from src.data.pretrain import recording_rates
 from src.models.cnn import SpikeCNN
 from src.models.spike_encoder import SpikeEncoder
@@ -38,6 +40,7 @@ from src.training.train import get_device
 
 BIN_MS = 10.0
 RESULTS = Path("data/processed/kcl/results")
+FEATURE_LR_SCALE = 10.0  # --features: the linear feature weights need logistic-regression-sized values within 2000 steps
 
 
 @dataclass
@@ -48,9 +51,10 @@ class WellData:
     has_pos: bool
     label: int
     well: KCLWell
+    feats: np.ndarray | None = None  # (len(FEATURES),) whole-recording activity features, only with --features
 
 
-def load_well_data(wells: list[KCLWell], classes: list, task: str) -> list[WellData]:
+def load_well_data(wells: list[KCLWell], classes: list, task: str, features: bool = False) -> list[WellData]:
     out = []
     for w in wells:
         rec = w.load()
@@ -61,6 +65,7 @@ def load_well_data(wells: list[KCLWell], classes: list, task: str) -> list[WellD
             has_pos=rec.positions_um is not None,
             label=classes.index(task_label(w, task)),
             well=w,
+            feats=well_features(rec) if features else None,
         ))
     return out
 
@@ -100,7 +105,7 @@ class WholeWellClassifier(nn.Module):
     random sample of windows per well; prediction uses all of them.
     """
 
-    def __init__(self, encoder: SpikeEncoder, n_classes: int, dropout: float = 0.2) -> None:
+    def __init__(self, encoder: SpikeEncoder, n_classes: int, dropout: float = 0.2, n_features: int = 0) -> None:
         super().__init__()
         d = encoder.config["d"]
         self.encoder = encoder
@@ -108,21 +113,34 @@ class WholeWellClassifier(nn.Module):
                                               batch_first=True, norm_first=True)
         self.pool = nn.Linear(d, 1)
         self.head = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout), nn.Linear(d, n_classes))
+        self.feat_head = None
+        if n_features:  # whole-recording features as an extra linear term: the head is linear in [embedding, features]
+            self.feat_head = nn.Linear(n_features, n_classes, bias=False)
+            self.register_buffer("feat_mean", torch.zeros(n_features))  # set from the training wells (set_feature_scaling)
+            self.register_buffer("feat_std", torch.ones(n_features))
+
+    def set_feature_scaling(self, feats: np.ndarray) -> None:
+        """Standardize features with the training wells' mean and SD, so test wells never influence the scaling."""
+        self.feat_mean.copy_(torch.as_tensor(feats.mean(0), dtype=torch.float32))
+        self.feat_std.copy_(torch.as_tensor(feats.std(0), dtype=torch.float32).clamp(min=1e-6))
 
     def embed_windows(self, t: dict) -> torch.Tensor:
         """One vector per window: (n_windows, d)."""
         return self.encoder.embed(t["counts"], t["rate"], t["unit_mask"], t["pos"], t["has_pos"])
 
-    def classify(self, z: torch.Tensor) -> torch.Tensor:
-        """Window embeddings (n_wells, n_windows, d) -> logits (n_wells, n_classes)."""
+    def classify(self, z: torch.Tensor, feats: torch.Tensor | None = None) -> torch.Tensor:
+        """Window embeddings (n_wells, n_windows, d) [+ features (n_wells, n_features)] -> logits (n_wells, n_classes)."""
         h = self.mix(z)
         a = self.pool(h).softmax(1)
-        return self.head((a * h).sum(1))
+        out = self.head((a * h).sum(1))
+        if self.feat_head is not None:
+            out = out + self.feat_head((feats - self.feat_mean) / self.feat_std)
+        return out
 
-    def forward(self, t: dict, n_wells: int) -> torch.Tensor:
+    def forward(self, t: dict, n_wells: int, feats: torch.Tensor | None = None) -> torch.Tensor:
         """t holds n_wells equal groups of windows, one well after another."""
         z = self.embed_windows(t)
-        return self.classify(z.reshape(n_wells, -1, z.shape[-1]))
+        return self.classify(z.reshape(n_wells, -1, z.shape[-1]), feats)
 
 
 @torch.no_grad()
@@ -144,7 +162,8 @@ def predict_wells(model: nn.Module, data: list[WellData], n_bins: int, device, b
                   for i in range(0, len(starts), batch_size))
         if isinstance(model, WholeWellClassifier):
             z = torch.cat([model.embed_windows(t) for t in chunks])
-            out.append(model.classify(z[None])[0].cpu().numpy())
+            feats = torch.as_tensor(d.feats, device=device)[None] if model.feat_head is not None else None
+            out.append(model.classify(z[None], feats)[0].cpu().numpy())
         else:
             out.append(torch.cat([model(t).cpu() for t in chunks]).mean(0).numpy())
     model.train()
@@ -166,7 +185,8 @@ class CNNClassifier(nn.Module):
         return self.cnn(torch.log1p(t["counts"]))
 
 
-def run_label(model: str, init: str, freeze: bool, ckpt: str) -> tuple[str, str]:
+def run_label(model: str, init: str, freeze: bool, ckpt: str, encoder_lr_scale: float = 1.0,
+              features: bool = False) -> tuple[str, str]:
     """(file tag, readable method name) for a run; pretrained runs name their checkpoint so they never collide."""
     if model == "cnn":
         return "cnn", "CNN (fixed channels)"
@@ -174,6 +194,10 @@ def run_label(model: str, init: str, freeze: bool, ckpt: str) -> tuple[str, str]
     prefix, kind = ("well_", "whole-well encoder") if model == "well" else ("", "spike encoder")
     tag = f"{prefix}{init}{'_frozen' if freeze else ''}" + (f"_{enc}" if init == "pretrained" else "")
     name = f"{kind}, {'frozen ' if freeze else ''}{init}" + (f" ({enc})" if init == "pretrained" else "")
+    if encoder_lr_scale != 1.0:
+        tag, name = tag + f"_elr{encoder_lr_scale:g}", name + f", encoder lr x{encoder_lr_scale:g}"
+    if features:
+        tag, name = tag + "_feat", name + f" + {len(FEATURES)} activity features"
     return tag, name
 
 
@@ -182,7 +206,7 @@ def result_name(task: str, tag: str, split: str, seed: int) -> str:
 
 
 def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device, arch: str = "encoder",
-               n_channels: int = 16) -> nn.Module:
+               n_channels: int = 16, n_features: int = 0) -> nn.Module:
     if arch == "cnn":
         return CNNClassifier(n_channels, n_classes).to(device)
     if init == "pretrained":
@@ -193,17 +217,38 @@ def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device, arch
     if freeze:  # linear probe: only the (untrained-by-pretraining) pooling and the head learn
         for name, p in encoder.named_parameters():
             p.requires_grad = name.startswith("pool.")
-    classifier = WholeWellClassifier if arch == "well" else WellClassifier
-    return classifier(encoder, n_classes).to(device)
+    if arch == "well":
+        return WholeWellClassifier(encoder, n_classes, n_features=n_features).to(device)
+    return WellClassifier(encoder, n_classes).to(device)
+
+
+def optimizer_groups(model: nn.Module, lr: float, encoder_lr_scale: float = 1.0) -> list[dict]:
+    """AdamW parameter groups: encoder weights at lr x encoder_lr_scale, feature weights at lr x FEATURE_LR_SCALE,
+    everything else (the encoder's attention pooling, which pretraining never trains, the cross-window layer,
+    the head) at lr. Frozen parameters are left out."""
+    groups = {"encoder": [], "features": [], "rest": []}
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        key = ("features" if name.startswith("feat_head.") else
+               "encoder" if name.startswith("encoder.") and not name.startswith("encoder.pool.") else "rest")
+        groups[key].append(p)
+    scale = {"encoder": encoder_lr_scale, "features": FEATURE_LR_SCALE, "rest": 1.0}
+    return [{"params": ps, "lr": lr * scale[k], "name": k} for k, ps in groups.items() if ps]
 
 
 def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClassifier:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
+    use_features = getattr(args, "features", False)
     model = make_model(args.init, args.ckpt, n_classes, args.freeze, device, args.model,
-                       n_channels=max(d.counts.shape[0] for d in train))
+                       n_channels=max(d.counts.shape[0] for d in train),
+                       n_features=len(FEATURES) if use_features else 0)
+    if use_features:
+        model.set_feature_scaling(np.stack([d.feats for d in train]))
     params = [p for p in model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.01)
+    opt = torch.optim.AdamW(optimizer_groups(model, args.lr, getattr(args, "encoder_lr_scale", 1.0)),
+                            lr=args.lr, weight_decay=0.01)
     warmup = max(1, args.steps // 10)
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1.0, (s + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * min(s / args.steps, 1.0))))
@@ -213,15 +258,21 @@ def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClass
     running = 0.0
     well_level = args.model == "well"
     for step in range(1, args.steps + 1):
-        items, labels = [], []
+        items, labels, chosen = [], [], []
         for _ in range(args.wells_per_batch if well_level else args.batch_size):
             d = train[rng.choice(by_class[rng.integers(len(by_class))])]  # equal weight per class, then a random well
             labels.append(d.label)
+            chosen.append(d)
             for _ in range(args.windows_per_well if well_level else 1):  # random windows from that well
                 items.append((d, int(rng.integers(0, d.counts.shape[1] - args.n_bins + 1))))
         t = stack(items, args.n_bins, device)
         y = torch.tensor(labels, device=device)
-        loss = loss_fn(model(t, len(labels)) if well_level else model(t), y)
+        if well_level:
+            feats = torch.as_tensor(np.stack([d.feats for d in chosen]), device=device) if use_features else None
+            out = model(t, len(labels), feats)
+        else:
+            out = model(t)
+        loss = loss_fn(out, y)
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -246,6 +297,10 @@ def main() -> None:
                    help="Pretrained encoder. '{batch}' is replaced per fold by the held-out batch (or 'final'),\n"
                         "for encoders pretrained without that batch, e.g. checkpoints/enc_multi_excl{batch}.pt")
     p.add_argument("--freeze", action="store_true", help="Train only pooling + head (linear probe)")
+    p.add_argument("--encoder-lr-scale", type=float, default=1.0,
+                   help="Encoder weights learn at lr x this (e.g. 0.1 = gentler fine-tuning); its pooling keeps lr")
+    p.add_argument("--features", action="store_true",
+                   help="--model well: add the baseline's 9 whole-recording activity features as a linear term in the head")
     p.add_argument("--days", nargs="+", type=int, default=[6, 15, 22, 29])
     p.add_argument("--include-treated", action="store_true")
     p.add_argument("--n-bins", type=int, default=500, help="Window length in 10 ms bins (500 = 5 s)")
@@ -263,13 +318,15 @@ def main() -> None:
     p.add_argument("--max-eval-windows", type=int, default=None,
                    help="Score only this many windows per test well (quick checks; default all)")
     args = p.parse_args()
+    if args.features and args.model != "well":
+        p.error("--features needs --model well")
 
     device = get_device()
     wells = select_wells(args.days, args.include_treated, final_test=args.final_test)
     if args.final_test:
         print("*** FINAL TEST: scoring the reserved batch. Don't tune anything on this result. ***")
     classes = sorted({task_label(w, args.task) for w in wells})
-    data = load_well_data(wells, classes, args.task)
+    data = load_well_data(wells, classes, args.task, features=args.features)
     y = np.array([d.label for d in data])
     batch = np.array([d.well.batch for d in data])
     dpd = np.array([d.well.dpd for d in data])
@@ -303,7 +360,7 @@ def main() -> None:
               "balanced_accuracy": float(balanced_accuracy_score(y[done], pred[done])),
               "by_day": {int(d): float(accuracy_score(y[done & (dpd == d)], pred[done & (dpd == d)]))
                          for d in sorted(set(dpd[done]))}}
-    tag, result["method"] = run_label(args.model, args.init, args.freeze, args.ckpt)
+    tag, result["method"] = run_label(args.model, args.init, args.freeze, args.ckpt, args.encoder_lr_scale, args.features)
     result["task"] = args.task
     result["split"] = "final" if args.final_test else "dev"
     result["seed"] = args.seed
