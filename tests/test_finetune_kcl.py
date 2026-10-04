@@ -127,6 +127,31 @@ def test_optimizer_groups_scale_encoder_and_features():
     assert names == ["features", "rest"]
 
 
+def test_ordinal_head_gives_valid_ordered_probabilities():
+    torch.manual_seed(0)
+    model = WholeWellClassifier(SpikeEncoder(d=16, depth=1, heads=2, dropout=0.0), 4, ordinal=True).eval()
+    with torch.no_grad():
+        model.threshold_gaps.fill_(-5.0)  # even negative raw gaps keep the cut points in order
+        th = model.thresholds()
+        assert (th[1:] > th[:-1]).all() and th.shape == (3,)
+        scores = torch.linspace(-6, 6, 25)[:, None]
+        p = model.ordinal_log_probs(scores).exp()
+    assert torch.allclose(p.sum(1), torch.ones(25), atol=1e-5) and (p >= 0).all()
+    expected_day = p @ torch.arange(4.0)
+    assert (expected_day[1:] >= expected_day[:-1] - 1e-6).all()  # a higher age score never means a younger well
+    assert run_label("well", "pretrained", True, "checkpoints/enc_multi_excl{batch}.pt", ordinal=True)[0].endswith("_ord")
+
+
+def test_ensemble_averages_probabilities():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from kcl_ensemble import combine
+    net, base = np.array([[0.8, 0.2], [0.1, 0.9]]), np.array([[0.4, 0.6], [0.3, 0.7]])
+    assert np.allclose(combine(net, base, 0.5), [[0.6, 0.4], [0.2, 0.8]])
+    assert np.allclose(combine(net, base, 1.0), net)
+
+
 def test_whole_well_learns_from_features_when_spikes_carry_no_label(tmp_path):
     """Spike trains are identical in distribution; only the activity features tell the classes apart."""
     def with_feats(label, seed):
@@ -150,8 +175,8 @@ def test_whole_well_learns_from_features_when_spikes_carry_no_label(tmp_path):
     assert predict_wells(model, test, 200, "cpu").argmax(1).tolist() == [0, 1]
 
 
-@pytest.mark.parametrize("model", ["encoder", "well"])
-def test_learns_bursty_vs_steady_wells(tmp_path, model):
+@pytest.mark.parametrize("model, loss", [("encoder", "ce"), ("well", "ce"), ("well", "ordinal")])
+def test_learns_bursty_vs_steady_wells(tmp_path, model, loss):
     """Two 'cell lines' with the same mean rate: one fires in synchronous bursts, one steadily."""
     rng = np.random.default_rng(0)
 
@@ -168,7 +193,7 @@ def test_learns_bursty_vs_steady_wells(tmp_path, model):
     enc = SpikeEncoder(d=16, depth=1, heads=2, dropout=0.0)
     torch.save({"config": enc.config, "state_dict": enc.state_dict()}, ckpt)
     args = argparse.Namespace(seed=0, model=model, init="scratch", ckpt=ckpt, freeze=False, lr=3e-3, steps=60, batch_size=16,
-                              wells_per_batch=4, windows_per_well=4, n_bins=200, log_every=1000)
+                              wells_per_batch=4, windows_per_well=4, n_bins=200, log_every=1000, loss=loss)
     model = train_fold(train, 2, args, "cpu")
     test = [bursty(100), well(1, 0.05, seed=200)]
     assert predict_wells(model, test, 200, "cpu").argmax(1).tolist() == [0, 1]

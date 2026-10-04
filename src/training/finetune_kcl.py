@@ -105,17 +105,24 @@ class WholeWellClassifier(nn.Module):
     random sample of windows per well; prediction uses all of them.
     """
 
-    def __init__(self, encoder: SpikeEncoder, n_classes: int, dropout: float = 0.2, n_features: int = 0) -> None:
+    def __init__(self, encoder: SpikeEncoder, n_classes: int, dropout: float = 0.2, n_features: int = 0,
+                 ordinal: bool = False) -> None:
         super().__init__()
         d = encoder.config["d"]
         self.encoder = encoder
         self.mix = nn.TransformerEncoderLayer(d, encoder.config["heads"], 4 * d, 0.1, activation="gelu",
                                               batch_first=True, norm_first=True)
         self.pool = nn.Linear(d, 1)
-        self.head = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout), nn.Linear(d, n_classes))
+        # ordinal: one age score per well and n_classes - 1 ordered thresholds (proportional odds), see ordinal_log_probs
+        self.ordinal = ordinal
+        n_out = 1 if ordinal else n_classes
+        self.head = nn.Sequential(nn.LayerNorm(d), nn.Dropout(dropout), nn.Linear(d, n_out))
+        if ordinal:
+            self.first_threshold = nn.Parameter(torch.tensor(-1.0))
+            self.threshold_gaps = nn.Parameter(torch.zeros(n_classes - 2))  # softplus keeps the thresholds in order
         self.feat_head = None
         if n_features:  # whole-recording features as an extra linear term: the head is linear in [embedding, features]
-            self.feat_head = nn.Linear(n_features, n_classes, bias=False)
+            self.feat_head = nn.Linear(n_features, n_out, bias=False)
             self.register_buffer("feat_mean", torch.zeros(n_features))  # set from the training wells (set_feature_scaling)
             self.register_buffer("feat_std", torch.ones(n_features))
 
@@ -129,13 +136,27 @@ class WholeWellClassifier(nn.Module):
         return self.encoder.embed(t["counts"], t["rate"], t["unit_mask"], t["pos"], t["has_pos"])
 
     def classify(self, z: torch.Tensor, feats: torch.Tensor | None = None) -> torch.Tensor:
-        """Window embeddings (n_wells, n_windows, d) [+ features (n_wells, n_features)] -> logits (n_wells, n_classes)."""
+        """Window embeddings (n_wells, n_windows, d) [+ features (n_wells, n_features)] -> logits (n_wells, n_classes).
+
+        With the ordinal head the logits are log class probabilities, so softmax and cross-entropy work unchanged
+        (cross-entropy then is the proportional-odds likelihood)."""
         h = self.mix(z)
         a = self.pool(h).softmax(1)
         out = self.head((a * h).sum(1))
         if self.feat_head is not None:
             out = out + self.feat_head((feats - self.feat_mean) / self.feat_std)
-        return out
+        return self.ordinal_log_probs(out) if self.ordinal else out
+
+    def thresholds(self) -> torch.Tensor:
+        """The n_classes - 1 ordered cut points on the age score."""
+        rest = self.first_threshold + torch.cumsum(nn.functional.softplus(self.threshold_gaps), 0)
+        return torch.cat([self.first_threshold.view(1), rest])
+
+    def ordinal_log_probs(self, score: torch.Tensor) -> torch.Tensor:
+        """Age score (n_wells, 1) -> log class probabilities: P(older than class k) = sigmoid(score - threshold_k)."""
+        older = torch.sigmoid(score - self.thresholds())  # (n_wells, n_classes - 1), decreasing in k
+        ones, zeros = older.new_ones(len(older), 1), older.new_zeros(len(older), 1)
+        return (torch.cat([ones, older], 1) - torch.cat([older, zeros], 1)).clamp(min=1e-7).log()
 
     def forward(self, t: dict, n_wells: int, feats: torch.Tensor | None = None) -> torch.Tensor:
         """t holds n_wells equal groups of windows, one well after another."""
@@ -186,7 +207,7 @@ class CNNClassifier(nn.Module):
 
 
 def run_label(model: str, init: str, freeze: bool, ckpt: str, encoder_lr_scale: float = 1.0,
-              features: bool = False) -> tuple[str, str]:
+              features: bool = False, ordinal: bool = False) -> tuple[str, str]:
     """(file tag, readable method name) for a run; pretrained runs name their checkpoint so they never collide."""
     if model == "cnn":
         return "cnn", "CNN (fixed channels)"
@@ -198,6 +219,8 @@ def run_label(model: str, init: str, freeze: bool, ckpt: str, encoder_lr_scale: 
         tag, name = tag + f"_elr{encoder_lr_scale:g}", name + f", encoder lr x{encoder_lr_scale:g}"
     if features:
         tag, name = tag + "_feat", name + f" + {len(FEATURES)} activity features"
+    if ordinal:
+        tag, name = tag + "_ord", name + ", ordinal head"
     return tag, name
 
 
@@ -206,7 +229,7 @@ def result_name(task: str, tag: str, split: str, seed: int) -> str:
 
 
 def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device, arch: str = "encoder",
-               n_channels: int = 16, n_features: int = 0) -> nn.Module:
+               n_channels: int = 16, n_features: int = 0, ordinal: bool = False) -> nn.Module:
     if arch == "cnn":
         return CNNClassifier(n_channels, n_classes).to(device)
     if init == "pretrained":
@@ -218,7 +241,7 @@ def make_model(init: str, ckpt: Path, n_classes: int, freeze: bool, device, arch
         for name, p in encoder.named_parameters():
             p.requires_grad = name.startswith("pool.")
     if arch == "well":
-        return WholeWellClassifier(encoder, n_classes, n_features=n_features).to(device)
+        return WholeWellClassifier(encoder, n_classes, n_features=n_features, ordinal=ordinal).to(device)
     return WellClassifier(encoder, n_classes).to(device)
 
 
@@ -243,7 +266,7 @@ def train_fold(train: list[WellData], n_classes: int, args, device) -> WellClass
     use_features = getattr(args, "features", False)
     model = make_model(args.init, args.ckpt, n_classes, args.freeze, device, args.model,
                        n_channels=max(d.counts.shape[0] for d in train),
-                       n_features=len(FEATURES) if use_features else 0)
+                       n_features=len(FEATURES) if use_features else 0, ordinal=getattr(args, "loss", "ce") == "ordinal")
     if use_features:
         model.set_feature_scaling(np.stack([d.feats for d in train]))
     params = [p for p in model.parameters() if p.requires_grad]
@@ -301,6 +324,9 @@ def main() -> None:
                    help="Encoder weights learn at lr x this (e.g. 0.1 = gentler fine-tuning); its pooling keeps lr")
     p.add_argument("--features", action="store_true",
                    help="--model well: add the baseline's 9 whole-recording activity features as a linear term in the head")
+    p.add_argument("--loss", choices=["ce", "ordinal"], default="ce",
+                   help="ce = one logit per class; ordinal = --model well with a proportional-odds head (age score +\n"
+                        "ordered thresholds), for ordered labels like days")
     p.add_argument("--days", nargs="+", type=int, default=[6, 15, 22, 29])
     p.add_argument("--include-treated", action="store_true")
     p.add_argument("--n-bins", type=int, default=500, help="Window length in 10 ms bins (500 = 5 s)")
@@ -318,8 +344,8 @@ def main() -> None:
     p.add_argument("--max-eval-windows", type=int, default=None,
                    help="Score only this many windows per test well (quick checks; default all)")
     args = p.parse_args()
-    if args.features and args.model != "well":
-        p.error("--features needs --model well")
+    if (args.features or args.loss == "ordinal") and args.model != "well":
+        p.error("--features and --loss ordinal need --model well")
 
     device = get_device()
     wells = select_wells(args.days, args.include_treated, final_test=args.final_test)
@@ -360,7 +386,11 @@ def main() -> None:
               "balanced_accuracy": float(balanced_accuracy_score(y[done], pred[done])),
               "by_day": {int(d): float(accuracy_score(y[done & (dpd == d)], pred[done & (dpd == d)]))
                          for d in sorted(set(dpd[done]))}}
-    tag, result["method"] = run_label(args.model, args.init, args.freeze, args.ckpt, args.encoder_lr_scale, args.features)
+    tag, result["method"] = run_label(args.model, args.init, args.freeze, args.ckpt, args.encoder_lr_scale, args.features,
+                                      args.loss == "ordinal")
+    # Per-well class probabilities (test wells of every fold), so predictions can be combined later (scripts/kcl_ensemble.py)
+    result["per_well"] = [{"session": data[i].well.session, "subject": data[i].well.subject, "dpd": int(dpd[i]),
+                           "proba": [round(float(v), 6) for v in proba[i]]} for i in np.flatnonzero(done)]
     result["task"] = args.task
     result["split"] = "final" if args.final_test else "dev"
     result["seed"] = args.seed

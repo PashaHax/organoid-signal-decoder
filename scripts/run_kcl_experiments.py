@@ -40,13 +40,15 @@ VARIANTS = {
     "well_frozen": ["--model", "well", "--init", "pretrained", "--freeze"],
     "well_gentle": ["--model", "well", "--init", "pretrained", "--encoder-lr-scale", "0.1"],  # gentler fine-tuning
     "well_frozen_features": ["--model", "well", "--init", "pretrained", "--freeze", "--features"],  # + 9 features
+    "well_frozen_ordinal": ["--model", "well", "--init", "pretrained", "--freeze", "--loss", "ordinal"],
 }
 ARGS = {"pretrained": ("encoder", "pretrained", False), "scratch": ("encoder", "scratch", False),
         "frozen": ("encoder", "pretrained", True), "cnn": ("cnn", "pretrained", False),
         "well_pretrained": ("well", "pretrained", False), "well_scratch": ("well", "scratch", False),
         "well_frozen": ("well", "pretrained", True), "well_gentle": ("well", "pretrained", False),
-        "well_frozen_features": ("well", "pretrained", True)}
-EXTRA = {"well_gentle": {"encoder_lr_scale": 0.1}, "well_frozen_features": {"features": True}}  # more run_label args
+        "well_frozen_features": ("well", "pretrained", True), "well_frozen_ordinal": ("well", "pretrained", True)}
+EXTRA = {"well_gentle": {"encoder_lr_scale": 0.1}, "well_frozen_features": {"features": True},
+         "well_frozen_ordinal": {"ordinal": True}}  # more run_label args
 RESULTS = Path("data/processed/kcl/results")
 
 
