@@ -185,7 +185,7 @@ These keep a win real. With only two development folds, trying many variants wil
 
 ## 8. Score the whole-well model
 
-**Owner:** Guri (RTX laptop) · **Status:** code done (`--model well`), not yet scored
+**Owner:** Guri (RTX laptop) · **Status:** done 2026-10-04: frozen with per-fold encoders 0.409 exact day, level with the baseline on the other measures (see `docs/experiments.md`)
 
 The encoder embeds each 5 s window, then attention across all of a well's windows makes one prediction per well (`WholeWellClassifier` in `src/training/finetune_kcl.py`).
 
@@ -197,7 +197,7 @@ python scripts/run_kcl_experiments.py --variants well_scratch well_pretrained we
 
 ## 9. Pretrain on all data, one encoder per fold
 
-**Owner:** Guri (Mac) · **Status:** in progress
+**Owner:** Guri (Mac) · **Status:** done 2026-10-04: no memorisation in pretraining; small gain for the whole-well model (0.400 -> 0.409), larger for the window model (0.336 -> 0.370)
 
 Pretrain on 001603 + Mossink + KCL, leaving out each fold's test batch (batch 3 is always left out), then score both window-level and whole-well models with them:
 

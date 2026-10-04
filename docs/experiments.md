@@ -9,7 +9,7 @@ ordering of same-well recordings from different days (chance 0.50), mean error i
 Each row is the mean +/- SD over seeds. Regenerate with `python scripts/summarize_kcl_results.py`.
 
 <!-- results:begin -->
-_Updated 2026-10-03 at commit 5ab8bf8, task: age._
+_Updated 2026-10-04 at commit 2968887, task: age._
 
 ## Development (batches 1-2, leave-one-batch-out)
 
@@ -17,11 +17,18 @@ _Updated 2026-10-03 at commit 5ab8bf8, task: age._
 |---|---|---|---|---|---|---|
 | baseline logreg (ours features) | 3 | 0.429 +/- 0.000 | 0.753 +/- 0.000 | 0.667 +/- 0.000 | 0.749 +/- 0.000 | 6.2 +/- 0.0 |
 | baseline logreg (axion features) | 3 | 0.413 +/- 0.000 | 0.748 +/- 0.000 | 0.667 +/- 0.000 | 0.715 +/- 0.000 | 6.3 +/- 0.0 |
+| whole-well encoder, frozen pretrained (enc_multi_exclfold) | 3 | 0.409 +/- 0.005 | 0.758 +/- 0.002 | 0.696 +/- 0.017 | 0.767 +/- 0.003 | 6.2 +/- 0.0 |
+| whole-well encoder, frozen pretrained (spike_encoder) | 3 | 0.400 +/- 0.009 | 0.747 +/- 0.004 | 0.689 +/- 0.015 | 0.768 +/- 0.007 | 6.3 +/- 0.0 |
+| whole-well encoder, pretrained (enc_multi_exclfold) | 3 | 0.392 +/- 0.017 | 0.758 +/- 0.005 | 0.674 +/- 0.009 | 0.733 +/- 0.004 | 6.3 +/- 0.0 |
 | baseline gb (ours features) | 3 | 0.389 +/- 0.000 | 0.733 +/- 0.000 | 0.648 +/- 0.000 | 0.659 +/- 0.000 | 6.8 +/- 0.0 |
 | baseline rf (ours features) | 3 | 0.388 +/- 0.003 | 0.735 +/- 0.003 | 0.652 +/- 0.003 | 0.683 +/- 0.003 | 6.6 +/- 0.0 |
+| whole-well encoder, pretrained (spike_encoder) | 3 | 0.388 +/- 0.006 | 0.727 +/- 0.008 | 0.651 +/- 0.010 | 0.702 +/- 0.012 | 6.4 +/- 0.1 |
 | baseline rf (axion features) | 3 | 0.385 +/- 0.005 | 0.757 +/- 0.003 | 0.662 +/- 0.001 | 0.700 +/- 0.001 | 6.4 +/- 0.0 |
+| whole-well encoder, scratch | 3 | 0.374 +/- 0.007 | 0.715 +/- 0.043 | 0.646 +/- 0.011 | 0.709 +/- 0.039 | 6.4 +/- 0.1 |
+| spike encoder, pretrained (enc_multi_exclfold) | 3 | 0.370 +/- 0.006 | 0.701 +/- 0.006 | 0.638 +/- 0.006 | 0.676 +/- 0.010 | 6.8 +/- 0.1 |
 | spike encoder, scratch | 3 | 0.363 +/- 0.012 | 0.691 +/- 0.013 | 0.633 +/- 0.011 | 0.653 +/- 0.002 | 6.9 +/- 0.1 |
 | baseline gb (axion features) | 3 | 0.363 +/- 0.000 | 0.745 +/- 0.000 | 0.630 +/- 0.000 | 0.630 +/- 0.000 | 7.3 +/- 0.0 |
+| spike encoder, frozen pretrained (enc_multi_exclfold) | 3 | 0.342 +/- 0.002 | 0.663 +/- 0.002 | 0.611 +/- 0.006 | 0.662 +/- 0.012 | 7.1 +/- 0.0 |
 | spike encoder, pretrained (spike_encoder) | 3 | 0.336 +/- 0.007 | 0.674 +/- 0.005 | 0.610 +/- 0.003 | 0.593 +/- 0.008 | 7.2 +/- 0.1 |
 | spike encoder, frozen pretrained (spike_encoder) | 3 | 0.336 +/- 0.007 | 0.668 +/- 0.012 | 0.600 +/- 0.008 | 0.656 +/- 0.006 | 7.1 +/- 0.0 |
 | CNN (fixed channels) | 3 | 0.317 +/- 0.002 | 0.663 +/- 0.005 | 0.590 +/- 0.002 | 0.649 +/- 0.004 | 7.0 +/- 0.0 |
@@ -38,7 +45,14 @@ _No results yet._
 - Every network gets day 6 right (76-83% of wells) and is at or below chance on days 15, 22 and 29 (14-23%): it separates the quiet day-6 wells from the rest and little else.
 - Training loss: pretrained full fine-tune falls to ~0.8 (scratch ~1.0) while scoring lower on the held-out batch, so pretrained weights fit the training plates faster without transferring. Frozen stays near chance per window (1.34-1.38, ln 4 = 1.39); its well scores come only from averaging ~60 windows. Candidate cause, untested: 5 s windows of quiet wells hold too few spikes, while the baseline sees the whole 5 min recording.
 - Baselines rerun on the Windows laptop match the Mac except logistic regression ordering 0.750 -> 0.749 and random forest within 0.002.
-- Still to run: per-fold encoders pretrained on all data (`--ckpt "checkpoints/enc_multi_excl{batch}.pt"`).
+- Still to run: per-fold encoders pretrained on all data (`--ckpt "checkpoints/enc_multi_excl{batch}.pt"`). (Done 2026-10-04, see below.)
 - 2026-10-03, diagnostic (`python scripts/kcl_window_diagnostic.py`, logistic regression, no network): the baseline limited to 5 s windows scores 0.347 (30 s: 0.422, whole recording: 0.429), and 45-77% of 5 s windows have no spikes. Rate features alone give 0.347; timing features alone (ISI CV, bursts, population Fano, network bursts, synchrony) give 0.434. The networks match the 5 s / rates-only level, so they are limited by seeing 5 s at a time.
 - 2026-10-03, planned before running: whole-well model (`--model well`: encoder per 5 s window, attention across all of a well's windows; 8 wells x 8 random windows per step, all windows at test). Variants `well_scratch`, `well_pretrained`, `well_frozen`, 3 seeds, 2000 steps. Expectation: better on days 15-29 than the window-level encoder; beating 0.429 is the real test. Full plan and rules: `docs/TASKS.md`, "Model plan".
+- 2026-10-03, planned before running: score the per-fold multi-dataset encoders (`--ckpt "checkpoints/enc_multi_excl{batch}.pt"`; checked that each never saw its test batch, batch 3 or 001872) with `pretrained`, `frozen`, `well_pretrained`, `well_frozen`, 3 seeds. Expectation: less overfitting than `spike_encoder.pt`, so pretrained should at least match scratch; whether it beats 0.429 is open.
+- 2026-10-04 results (RTX laptop, overnight queue, 3 seeds each; thermal guard paused once for 20 s at 84 C). **Still no network beats 0.429 on exact day, but the gap shrank from 0.066 to 0.020.** Best: whole-well model with the per-fold multi-dataset encoder, frozen: 0.409 +/- 0.005 exact day, and on the other measures it matches or edges the baseline: within one 0.758 (0.753), younger/older 0.696 (0.667), ordering 0.767 (0.749), error 6.2 days (6.2). Gaps of 0.005-0.03 on two folds are within noise; treat as "level with the baseline", not "better".
+- **Whole-well design is the main gain.** From scratch: whole-well 0.374 vs window 0.363 (small); with pretrained encoders the difference is large: frozen old encoder 0.400 vs 0.336, frozen new encoder 0.409 vs 0.342. The window-level frozen encoder can't use what pretraining learned; attention across the whole well can.
+- **Multi-dataset pretraining helps a little, not much.** Whole-well frozen: new 0.409 vs old 0.400 (old seeds 0.392 / 0.394 / 0.413), within noise. Window fine-tuned: new 0.370 vs old 0.336, a real gain, mostly because the old encoder overfit (new matches scratch 0.363 rather than falling below it).
+- **Fine-tuning still hurts the whole-well model:** fine-tuned 0.392 +/- 0.017 (new) and 0.388 (old) vs frozen 0.409 / 0.400, and less stable across seeds. Next: gentler fine-tuning (lower encoder learning rate) and augmentation (tasks 10).
+- Per day (exact, mean over seeds): whole-well frozen new 0.68 / 0.24 / 0.22 / 0.50 for days 6 / 15 / 22 / 29; baseline 0.83 / 0.26 / 0.26 / 0.36; window encoders ~0.8 / 0.2 / 0.2 / 0.22. The whole-well model trades some day-6 accuracy for much better day 29; days 15 and 22 stay near chance for every method, including the baseline.
+- Variants tried on the development folds so far (for the final report): 11 network configurations x 3 seeds, plus 6 baseline configurations.
 
