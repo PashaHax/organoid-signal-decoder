@@ -211,6 +211,8 @@ python scripts/run_kcl_experiments.py --variants pretrained frozen well_pretrain
 
 ## 10. Augmentation against overfitting
 
+**Status (2026-10-04):** gentler fine-tuning done (`well_gentle`, encoder lr x0.1): 0.411, as good as frozen and stable, not better. Augmentation still open.
+
 Only 288 training wells per fold; pretrained weights fit them fast (training loss ~0.8 vs ~1.0 from scratch) yet score worse on the held-out batch. Add optional augmentation during fine-tuning: randomly drop electrodes, jitter each unit's average rate, randomly subsample windows. Behind a new flag (`--augment`) so existing results stay reproducible.
 
 **Files:** `src/training/finetune_kcl.py`, `tests/test_finetune_kcl.py`
@@ -231,6 +233,8 @@ Pretraining only predicts hidden spikes inside one window, but age shows up over
 **Done when:** a written design, then results with the plate check.
 
 ## 13. Network + features
+
+**Status (2026-10-04):** first version done (`well_frozen_features`): 0.417, below the features alone (0.429). Next try: stack the network's out-of-fold predicted age with the 9 features in one logistic regression.
 
 Give the head the baseline's 9 whole-recording features next to the network's embedding. If that beats the features alone (0.429), the network demonstrably adds information. That's a fair, reportable result even if the network alone doesn't win.
 

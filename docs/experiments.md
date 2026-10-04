@@ -9,14 +9,16 @@ ordering of same-well recordings from different days (chance 0.50), mean error i
 Each row is the mean +/- SD over seeds. Regenerate with `python scripts/summarize_kcl_results.py`.
 
 <!-- results:begin -->
-_Updated 2026-10-04 at commit 2968887, task: age._
+_Updated 2026-10-04 at commit 3543eab, task: age._
 
 ## Development (batches 1-2, leave-one-batch-out)
 
 | method | seeds | exact day | within 1 | younger/older | ordering | error (days) |
 |---|---|---|---|---|---|---|
 | baseline logreg (ours features) | 3 | 0.429 +/- 0.000 | 0.753 +/- 0.000 | 0.667 +/- 0.000 | 0.749 +/- 0.000 | 6.2 +/- 0.0 |
+| whole-well encoder, frozen pretrained (enc_multi_exclfold) + 9 activity features | 3 | 0.417 +/- 0.014 | 0.761 +/- 0.004 | 0.674 +/- 0.005 | 0.761 +/- 0.005 | 6.1 +/- 0.0 |
 | baseline logreg (axion features) | 3 | 0.413 +/- 0.000 | 0.748 +/- 0.000 | 0.667 +/- 0.000 | 0.715 +/- 0.000 | 6.3 +/- 0.0 |
+| whole-well encoder, pretrained (enc_multi_exclfold), encoder lr x0.1 | 3 | 0.411 +/- 0.009 | 0.764 +/- 0.005 | 0.693 +/- 0.012 | 0.760 +/- 0.009 | 6.2 +/- 0.0 |
 | whole-well encoder, frozen pretrained (enc_multi_exclfold) | 3 | 0.409 +/- 0.005 | 0.758 +/- 0.002 | 0.696 +/- 0.017 | 0.767 +/- 0.003 | 6.2 +/- 0.0 |
 | whole-well encoder, frozen pretrained (spike_encoder) | 3 | 0.400 +/- 0.009 | 0.747 +/- 0.004 | 0.689 +/- 0.015 | 0.768 +/- 0.007 | 6.3 +/- 0.0 |
 | whole-well encoder, pretrained (enc_multi_exclfold) | 3 | 0.392 +/- 0.017 | 0.758 +/- 0.005 | 0.674 +/- 0.009 | 0.733 +/- 0.004 | 6.3 +/- 0.0 |
@@ -59,4 +61,8 @@ _No results yet._
   1. **Gentler fine-tuning** (`well_gentle`, `--encoder-lr-scale 0.1`): encoder weights learn at 0.1x the learning rate; its attention pooling (never trained by pretraining), the cross-window layer and the head keep the full rate. Expectation: at least the frozen score (0.409) and more stable across seeds than full fine-tuning (0.392 +/- 0.017).
   2. **Network + features** (`well_frozen_features`, `--freeze --features`): the 9 whole-recording activity features of the baseline, standardized on each fold's training wells, enter the head as a linear term next to the network's embedding (the head is linear in [embedding, features]); their weights get 10x the learning rate so 2000 steps can reach logistic-regression-sized weights. Expectation: if the network carries information the features miss, above 0.429; if not, about 0.429. Either way it's reported; it is not a substitute for the network alone beating the baseline.
   These are variants 12 and 13.
+- 2026-10-04 results (3 seeds each, no thermal pauses, max 82 C). **Neither beats 0.429 on exact day.**
+  1. Gentler fine-tuning: 0.411 +/- 0.009 (seeds 0.398 / 0.417 / 0.418), within one 0.764, younger/older 0.693, ordering 0.760, error 6.2. **As expected:** at least the frozen score (0.409 +/- 0.005) and far more stable than full fine-tuning (0.392 +/- 0.017), but no better than frozen. With 288 training wells per fold, adapting the encoder to the task adds nothing yet.
+  2. Network + features: 0.417 +/- 0.014 (seeds 0.406 / 0.408 / 0.438), within one 0.761, younger/older 0.674, ordering 0.761, error 6.1 days. **Not as hoped: below the 9 features alone in logistic regression (0.429)**, so there is no evidence yet that the network adds information the features miss (only error in days, 6.1 vs 6.2, and within one, 0.761 vs 0.753, edge the baseline, within noise). Per day it moves toward the baseline's pattern: 0.73 / 0.29 / 0.27 / 0.39 vs baseline 0.83 / 0.26 / 0.26 / 0.36. Likely reason, untested: the linear feature term is fitted by 2000 SGD steps next to a frozen network term, not by logistic regression's exact regularized fit, so it may never reach the baseline's own fit. A fairer combination to try: stack the network's out-of-fold predicted age with the 9 features in one logistic regression.
+- Variants tried on the development folds so far: 13 network configurations x 3 seeds, plus 6 baseline configurations.
 
