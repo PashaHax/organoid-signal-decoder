@@ -211,7 +211,7 @@ python scripts/run_kcl_experiments.py --variants pretrained frozen well_pretrain
 
 ## 10. Augmentation against overfitting
 
-**Status (2026-10-04):** gentler fine-tuning done (`well_gentle`, encoder lr x0.1): 0.411, as good as frozen and stable, not better. Augmentation still open.
+**Status (2026-10-04):** done. Gentler fine-tuning (`well_gentle`, encoder lr x0.1): 0.411, as good as frozen and stable, not better. Augmentation (`--augment`: electrode dropout + spike thinning): 0.414 frozen, 0.411 gentle, no meaningful change.
 
 Only 288 training wells per fold; pretrained weights fit them fast (training loss ~0.8 vs ~1.0 from scratch) yet score worse on the held-out batch. Add optional augmentation during fine-tuning: randomly drop electrodes, jitter each unit's average rate, randomly subsample windows. Behind a new flag (`--augment`) so existing results stay reproducible.
 
@@ -236,7 +236,7 @@ Pretraining only predicts hidden spikes inside one window, but age shows up over
 
 ## 13. Network + features
 
-**Status (2026-10-04):** first version (`well_frozen_features`, features as a linear head term): 0.417, below the features alone (0.429). Second version, a fixed 50/50 average of the network's and the baseline's probabilities (`scripts/kcl_ensemble.py`): **0.430, a tie with the baseline**, slightly better on within one, younger/older, ordering and error in days.
+**Status (2026-10-04):** first version (`well_frozen_features`, features as a linear head term): 0.417, below the features alone (0.429). Second version, a fixed 50/50 average of the network's and the baseline's probabilities (`scripts/kcl_ensemble.py`): **0.429, a tie with the baseline**, slightly better on within one, younger/older, ordering and error in days.
 
 Give the head the baseline's 9 whole-recording features next to the network's embedding. If that beats the features alone (0.429), the network demonstrably adds information. That's a fair, reportable result even if the network alone doesn't win.
 

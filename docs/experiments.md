@@ -9,15 +9,18 @@ ordering of same-well recordings from different days (chance 0.50), mean error i
 Each row is the mean +/- SD over seeds. Regenerate with `python scripts/summarize_kcl_results.py`.
 
 <!-- results:begin -->
-_Updated 2026-10-04 at commit 3543eab, task: age._
+_Updated 2026-10-04 at commit 3682ba5, task: age._
 
 ## Development (batches 1-2, leave-one-batch-out)
 
 | method | seeds | exact day | within 1 | younger/older | ordering | error (days) |
 |---|---|---|---|---|---|---|
+| ensemble 0.5/0.5: whole-well encoder, frozen pretrained (enc_multi_exclfold) + baseline logreg (ours) | 3 | 0.429 +/- 0.010 | 0.771 +/- 0.001 | 0.685 +/- 0.011 | 0.770 +/- 0.004 | 6.1 +/- 0.0 |
 | baseline logreg (ours features) | 3 | 0.429 +/- 0.000 | 0.753 +/- 0.000 | 0.667 +/- 0.000 | 0.749 +/- 0.000 | 6.2 +/- 0.0 |
 | whole-well encoder, frozen pretrained (enc_multi_exclfold) + 9 activity features | 3 | 0.417 +/- 0.014 | 0.761 +/- 0.004 | 0.674 +/- 0.005 | 0.761 +/- 0.005 | 6.1 +/- 0.0 |
+| whole-well encoder, frozen pretrained (enc_multi_exclfold), augmented | 3 | 0.414 +/- 0.011 | 0.762 +/- 0.004 | 0.693 +/- 0.008 | 0.772 +/- 0.003 | 6.2 +/- 0.0 |
 | baseline logreg (axion features) | 3 | 0.413 +/- 0.000 | 0.748 +/- 0.000 | 0.667 +/- 0.000 | 0.715 +/- 0.000 | 6.3 +/- 0.0 |
+| whole-well encoder, pretrained (enc_multi_exclfold), encoder lr x0.1, augmented | 3 | 0.411 +/- 0.009 | 0.767 +/- 0.006 | 0.698 +/- 0.016 | 0.769 +/- 0.004 | 6.2 +/- 0.0 |
 | whole-well encoder, pretrained (enc_multi_exclfold), encoder lr x0.1 | 3 | 0.411 +/- 0.009 | 0.764 +/- 0.005 | 0.693 +/- 0.012 | 0.760 +/- 0.009 | 6.2 +/- 0.0 |
 | whole-well encoder, frozen pretrained (enc_multi_exclfold) | 3 | 0.409 +/- 0.005 | 0.758 +/- 0.002 | 0.696 +/- 0.017 | 0.767 +/- 0.003 | 6.2 +/- 0.0 |
 | whole-well encoder, frozen pretrained (spike_encoder) | 3 | 0.400 +/- 0.009 | 0.747 +/- 0.004 | 0.689 +/- 0.015 | 0.768 +/- 0.007 | 6.3 +/- 0.0 |
@@ -28,6 +31,7 @@ _Updated 2026-10-04 at commit 3543eab, task: age._
 | baseline rf (axion features) | 3 | 0.385 +/- 0.005 | 0.757 +/- 0.003 | 0.662 +/- 0.001 | 0.700 +/- 0.001 | 6.4 +/- 0.0 |
 | whole-well encoder, scratch | 3 | 0.374 +/- 0.007 | 0.715 +/- 0.043 | 0.646 +/- 0.011 | 0.709 +/- 0.039 | 6.4 +/- 0.1 |
 | spike encoder, pretrained (enc_multi_exclfold) | 3 | 0.370 +/- 0.006 | 0.701 +/- 0.006 | 0.638 +/- 0.006 | 0.676 +/- 0.010 | 6.8 +/- 0.1 |
+| whole-well encoder, frozen pretrained (enc_multi_exclfold), ordinal head | 3 | 0.368 +/- 0.003 | 0.670 +/- 0.006 | 0.670 +/- 0.006 | 0.755 +/- 0.002 | 6.2 +/- 0.0 |
 | spike encoder, scratch | 3 | 0.363 +/- 0.012 | 0.691 +/- 0.013 | 0.633 +/- 0.011 | 0.653 +/- 0.002 | 6.9 +/- 0.1 |
 | baseline gb (axion features) | 3 | 0.363 +/- 0.000 | 0.745 +/- 0.000 | 0.630 +/- 0.000 | 0.630 +/- 0.000 | 7.3 +/- 0.0 |
 | spike encoder, frozen pretrained (enc_multi_exclfold) | 3 | 0.342 +/- 0.002 | 0.663 +/- 0.002 | 0.611 +/- 0.006 | 0.662 +/- 0.012 | 7.1 +/- 0.0 |
@@ -72,6 +76,12 @@ _No results yet._
 - 2026-10-04 evening, planned before the results of variants 14-15 were seen: **augmentation** (`--augment`, the other half of task 10). Each training step alters every sampled well: (a) **electrode dropout**, each electrode hidden with probability 0.2, the same electrodes across all of that well's windows, never all of them; (b) **spike thinning**, every spike kept with probability q ~ U(0.7, 1.0) drawn per well, with the unit rates given to the model scaled by q to match (our detector finds 70-90% of Axion's spikes, and sensitivity varies between plates and labs). Test wells are never altered. Run as `well_frozen_aug` and `well_gentle_aug` (per-fold encoders, 3 seeds, 2000 steps). Expectation: helps the fine-tuned model most (gentle 0.411 -> higher), little change for frozen (0.409). These are variants 16 and 17.
 - 2026-10-04 evening results for variants 14-15 (3 seeds, no thermal pauses, max 81 C):
   - The frozen whole-well re-run (to save per-well probabilities) **reproduced the earlier results exactly** (to 4 decimals on all three seeds), so these results are reproducible on this machine.
-  1. **Ensemble 50/50: 0.430 +/- 0.011 exact day (seeds 0.415 / 0.436 / 0.438), equal to the baseline (0.429)**, and slightly better on the other measures: within one 0.772 (0.753), younger/older 0.685 (0.667), ordering 0.770 (0.749), error 6.1 days (6.2). Per day 0.75 / 0.26 / 0.23 / 0.47 vs baseline 0.83 / 0.26 / 0.26 / 0.36: the network moves day 29 up and day 6 down. Against the expectation: neither clearly above 0.429 nor at 0.42, a tie on exact day with small gains elsewhere (gaps of 0.02, within noise for two folds). So the network's errors differ somewhat from the baseline's, but not enough yet to beat it.
+  1. **Ensemble 50/50: 0.429 +/- 0.010 exact day (seeds 0.415 / 0.436 / 0.438, mean 0.4294), equal to the baseline (0.429)**, and slightly better on the other measures: within one 0.771 (0.753), younger/older 0.685 (0.667), ordering 0.770 (0.749), error 6.1 days (6.2). Per day 0.75 / 0.26 / 0.23 / 0.47 vs baseline 0.83 / 0.26 / 0.26 / 0.36: the network moves day 29 up and day 6 down. Against the expectation: neither clearly above 0.429 nor at 0.42, a tie on exact day with small gains elsewhere (gaps of 0.02, within noise for two folds). So the network's errors differ somewhat from the baseline's, but not enough yet to beat it.
   2. **Ordinal head: 0.368 +/- 0.003 exact day**, within one 0.670, ordering 0.755, error 6.2. **Worse than the plain head (0.409), against the expectation.** Per day 0.82 / 0.00 / 0.00 / 0.65: it never predicts day 15 or 22. With one age score and ordered cut points, it placed the two middle cut points so close together that the middle classes never win, which matches every method finding days 15 and 22 near chance. Its ordering and error in days are no better than the plain head's, so it doesn't help even on the measures it was meant for.
+- 2026-10-04 night results for variants 16-17 (3 seeds, no thermal pauses, max 82 C). **Augmentation makes no meaningful difference**, against the expectation that it would help the fine-tuned model:
+  - Frozen + augmentation: 0.414 +/- 0.011 (seeds 0.399 / 0.425 / 0.417) vs 0.409 +/- 0.005 without; within one 0.762, younger/older 0.693, ordering 0.772, error 6.2.
+  - Gentle fine-tuning + augmentation: 0.411 +/- 0.009 (seeds 0.405 / 0.406 / 0.424) vs 0.411 +/- 0.009 without; within one 0.767, younger/older 0.698, ordering 0.769, error 6.2.
+  - Per day: 0.68 / 0.25 / 0.23 / 0.50 (frozen) and 0.70 / 0.27 / 0.23 / 0.45 (gentle), the same pattern as without augmentation. Neither the frozen nor the gently fine-tuned model was overfitting much anymore, so there was little for augmentation to fix.
+- Summary after 2026-10-04: the whole-well model sits at 0.41 (any of frozen, gentle, augmented), the 50/50 ensemble ties the baseline at 0.429, and every method, the baseline included, is near chance on days 15 and 22. The remaining gap looks like a limit of what these recordings say about days 15 vs 22, not of training tricks; the next step is to look at what distinguishes those days (and whether anything does) before trying more model variants.
+- Variants tried on the development folds so far: 17 configurations x 3 seeds (16 networks and 1 ensemble), plus 6 baseline configurations.
 
