@@ -10,6 +10,7 @@ Usage:
     python scripts/stream_dandi.py 001872
     python scripts/stream_dandi.py 001872 --match sub-sample-well00 --limit 4
     python scripts/stream_dandi.py 001872 --keep-raw
+    python scripts/stream_dandi.py 001872 --threshold-k 6 --out data/processed/spikes_k6   # KCL's 6 SD threshold
 Run build_spike_cache.py afterwards to list the new recordings in the manifest.
 """
 
@@ -37,7 +38,11 @@ def main() -> None:
     p.add_argument("--match", default=None, help="Only files whose path contains this")
     p.add_argument("--limit", type=int, default=None, help="Stop after this many files")
     p.add_argument("--keep-raw", action="store_true")
+    p.add_argument("--threshold-k", type=float, default=None,
+                   help="Spike threshold in noise SDs for raw voltage (converter default 5; KCL/Axion use 6)")
+    p.add_argument("--out", type=Path, default=OUT, help="Spike cache root; use a separate one for a different threshold")
     args = p.parse_args()
+    convert_kw = {} if args.threshold_k is None else {"k": args.threshold_k}
 
     with DandiAPIClient() as client:
         ds = client.get_dandiset(args.dandiset_id, args.version)
@@ -47,7 +52,7 @@ def main() -> None:
         for a in assets:
             dest = RAW / args.dandiset_id / a.path
             dataset, subject = _ids_from_path(dest)
-            out = OUT / dataset / subject / f"{dest.stem}.npz"
+            out = args.out / dataset / subject / f"{dest.stem}.npz"
             if not out.exists():
                 todo.append((a, dest, out))
         todo = todo[: args.limit]
@@ -82,7 +87,7 @@ def main() -> None:
                     nxt.result()
                     t1 = time.time()
                     nxt = pool.submit(fetch, todo[i]) if i < len(todo) else None
-                    rec = spike_recording_from_nwb(dest)
+                    rec = spike_recording_from_nwb(dest, **convert_kw)
                     rec.save(out)
                     print(f"[{i}/{len(todo)}] {a.path}: {rec.n_units} units, {rec.n_spikes} spikes, age {rec.meta.age}, "
                           f"waited {t1 - t0:.0f} s for download, convert {time.time() - t1:.0f} s", flush=True)
