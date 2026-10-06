@@ -249,3 +249,28 @@ Before anything is run on 001872, write down exactly how the test works, so it c
 
 **Files:** `docs/cross_lab_test.md`
 **Done when:** the team agrees on the rules, before any model is run on 001872.
+
+## 15. Paired model: which of two recordings of the same culture is older?
+
+**Status: plan written 2026-10-06 before any run; needs Guri's OK.** Why: `scripts/kcl_age_signal.py` shows the age signal is a change *within* a well over time, not a level that's comparable *between* wells (day 15 vs 22: AUC 0.58 between wells, 0.67 for pairs from the same well; see `docs/experiments.md`, 2026-10-06). KCL records every culture on every day, so we can train on that directly.
+
+**Task.** For each well, every pair of its recordings from different days (up to 6 pairs per well) is labelled "which one is older". Train on one development batch, test on the other (batches 1-2 only, both folds). Each pair is scored in both orders, so "always say the second one" scores 0.5.
+
+**Headline measure (fixed now):** pair accuracy over all test pairs, ties 0.5. Also reported: accuracy per adjacent pair (6/15, 15/22, 22/29) and for 15/22 on its own, mean over 3 seeds +/- SD.
+
+**Competitors, same pairs and folds:**
+- **Bar to beat:** logistic regression on the differences of the 9 activity features (as in `kcl_age_signal.py`), fitted on the training batch's pairs.
+- No new training: the existing whole-well frozen model's predicted age (expected day) compared between the two recordings.
+
+**Network (variants 18 and 19):** the whole-well encoder with the per-fold multi-dataset encoders (frozen, the best setting so far) embeds each recording; a linear head scores the pair from the *difference* of the two embeddings, so swapping the recordings flips the answer exactly. 2000 steps, 3 seeds.
+- Variant 18: embedding difference only.
+- Variant 19: embedding difference + the 9 feature differences (does the network add information beyond the features?).
+
+**Success (fixed now):** variant 18 beats the logistic regression bar on the headline by more than its own spread across seeds. Variant 19 above the bar counts only as "network + features", not as the network alone.
+
+**Then, once, with the model picked on batches 1-2:** KCL batch 3 (final test) and DANDI:001872 ordering under task 14's rules. 001872's activity falls after day 57, so a comparator that only learned "more activity = older" will fail there; that is the point of the test.
+
+**Secondary analysis (defined now, not the headline):** the same measures on pairs where at least one recording has >= 3 active electrodes.
+
+**Files:** new `src/training/pairs_kcl.py` and tests (a new file, so it doesn't collide with `finetune_kcl.py`); runs on the GPU laptop.
+**Done when:** 3-seed results for both variants and both competitors are logged in `docs/experiments.md`.
