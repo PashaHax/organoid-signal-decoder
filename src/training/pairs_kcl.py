@@ -219,6 +219,24 @@ def summarize(results_dir: Path) -> None:
         print(f"{split:5} {len(runs):5d} " + " ".join(f"{c:>20}" for c in cells) + f"  {method}")
 
 
+def subsample_wells(data: list[WellData], idx, fraction: float, rep: int) -> np.ndarray:
+    """Keep a random `fraction` of the wells among idx (all recordings of a kept well), for learning curves."""
+    idx = np.asarray(idx)
+    if fraction >= 1:
+        return idx
+    subjects = sorted({data[i].well.subject for i in idx})
+    n = max(2, int(round(fraction * len(subjects))))
+    keep = set(np.random.default_rng(1000 + rep).choice(subjects, n, replace=False))
+    return np.array([i for i in idx if data[i].well.subject in keep])
+
+
+def per_recording(data: list[WellData], scores: dict[int, float]) -> list[dict]:
+    """Test scores with what's needed to break results down (batch, cell line, day, activity)."""
+    return [{"session": data[i].well.session, "subject": data[i].well.subject, "batch": data[i].well.batch,
+             "cell_line": data[i].well.cell_line, "dpd": int(data[i].well.dpd), "plate": data[i].well.plate,
+             "n_active": int(data[i].feats[ACTIVE]), "score": round(float(s), 6)} for i, s in sorted(scores.items())]
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--methods", nargs="+", choices=list(METHOD_NAMES), default=["logreg", "net", "net_features"])
@@ -233,6 +251,12 @@ def main() -> None:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--log-every", type=int, default=250)
     p.add_argument("--max-eval-windows", type=int, default=None, help="Quick checks only; default all windows")
+    p.add_argument("--train-fraction", type=float, default=1.0,
+                   help="Learning curves: train on this fraction of the training batch's wells (analysis, not selection)")
+    p.add_argument("--subset-reps", type=int, default=1, help="With --train-fraction < 1: how many random subsets")
+    p.add_argument("--report-train", action="store_true",
+                   help="Also score the training recordings and report training pair accuracy (over/underfitting)")
+    p.add_argument("--save-models", type=Path, default=None, help="Save each trained network here (per method, seed, fold)")
     p.add_argument("--results-dir", type=Path, default=RESULTS)
     p.add_argument("--final-test", action="store_true",
                    help="Train on batches 1-2, test on reserved batch 3. Use once, for the final report.")
@@ -253,38 +277,61 @@ def main() -> None:
         assert set(batch) <= {"1", "2"}, "development runs must only see batches 1-2"
     split = "final" if args.final_test else "dev"
     enc = Path(args.ckpt.replace("{batch}", "fold")).stem
-    print(f"{len(data)} recordings, {len({d.well.subject for d in data})} wells, batches {sorted(set(batch))}, device {device}")
+    frac = args.train_fraction
+    print(f"{len(data)} recordings, {len({d.well.subject for d in data})} wells, batches {sorted(set(batch))}, device {device}"
+          + (f", training on {frac:.0%} of the training wells" if frac < 1 else ""))
     args.results_dir.mkdir(parents=True, exist_ok=True)
 
     for method in args.methods:
         for seed in (args.seeds if method in ("net", "net_features", "age_model") else [0]):  # logreg is deterministic
-            args.seed = seed
-            t0, scores, test_all = time.time(), {}, []
-            ext = age_model_scores(data, args.age_results, seed) if method == "age_model" else None
-            for fold, mask in batch_folds(batch, args.final_test):
-                test_idx, train_idx = np.flatnonzero(mask), np.flatnonzero(~mask)
-                train_pairs = well_pairs(data, train_idx)
-                if method == "logreg":
-                    scores.update(logreg_scores(data, train_pairs, test_idx))
-                elif method == "age_model":
-                    scores.update({i: ext[i] for i in test_idx if i in ext})
-                else:
-                    key = "final" if args.final_test else fold.split()[-1]
-                    print(f"  {method} seed {seed}, test {fold}: {len(train_pairs)} training pairs", flush=True)
-                    model = train_scorer(data, train_pairs, Path(args.ckpt.format(batch=key)), method == "net_features", args, device)
-                    scores.update(score_recordings(model, data, test_idx, args.n_bins, device, max_windows=args.max_eval_windows))
-                test_all.extend(test_idx)
-            test_pairs = [pr for pr in well_pairs(data, test_all) if pr[0] in scores and pr[1] in scores]
-            m = pair_metrics(data, test_pairs, scores)
-            src = Path(args.age_results).stem.replace("_seed{seed}", "") if args.age_results else ""
-            name = METHOD_NAMES[method].format(enc=enc, src=src)
-            res = {"task": "age_pairs", "method": name, "split": split, "seed": seed, **m,
-                   "args": {k: str(v) for k, v in vars(args).items()}}
-            out = args.results_dir / f"pairs_{method}{'_' + enc if method.startswith('net') else ''}_{split}_seed{seed}.json"
-            out.write_text(json.dumps(res, indent=1))
-            print(f"{method} seed {seed}: pair accuracy {m['pair_accuracy']:.3f} | 6/15 {m['acc_6_15']:.3f}, "
-                  f"15/22 {m['acc_15_22']:.3f}, 22/29 {m['acc_22_29']:.3f} | active pairs {m['pair_accuracy_active']:.3f} "
-                  f"({time.time() - t0:.0f} s) -> {out.name}", flush=True)
+            for rep in range(args.subset_reps if frac < 1 else 1):
+                args.seed = seed
+                t0, scores, test_all, train_acc = time.time(), {}, [], []
+                ext = age_model_scores(data, args.age_results, seed) if method == "age_model" else None
+                for fold, mask in batch_folds(batch, args.final_test):
+                    test_idx = np.flatnonzero(mask)
+                    train_idx = subsample_wells(data, np.flatnonzero(~mask), frac, rep)
+                    train_pairs = well_pairs(data, train_idx)
+                    train_scores = None
+                    if method == "logreg":
+                        scores.update(logreg_scores(data, train_pairs, test_idx))
+                        if args.report_train:
+                            train_scores = logreg_scores(data, train_pairs, train_idx)
+                    elif method == "age_model":
+                        scores.update({i: ext[i] for i in test_idx if i in ext})
+                    else:
+                        key = "final" if args.final_test else fold.split()[-1]
+                        print(f"  {method} seed {seed}, test {fold}: {len(train_pairs)} training pairs", flush=True)
+                        model = train_scorer(data, train_pairs, Path(args.ckpt.format(batch=key)), method == "net_features",
+                                             args, device)
+                        scores.update(score_recordings(model, data, test_idx, args.n_bins, device,
+                                                       max_windows=args.max_eval_windows))
+                        if args.report_train:
+                            train_scores = score_recordings(model, data, train_idx, args.n_bins, device,
+                                                            max_windows=args.max_eval_windows)
+                        if args.save_models:
+                            args.save_models.mkdir(parents=True, exist_ok=True)
+                            torch.save({"state_dict": model.state_dict(), "method": method, "seed": seed, "fold": fold,
+                                        "ckpt": args.ckpt.format(batch=key), "n_features": len(FEATURES) if model.feat is not None else 0},
+                                       args.save_models / f"pairs_{method}_{enc}_{split}_seed{seed}_test{key}.pt")
+                    if train_scores is not None:
+                        train_acc.append(pair_metrics(data, train_pairs, train_scores)["pair_accuracy"])
+                    test_all.extend(test_idx)
+                test_pairs = [pr for pr in well_pairs(data, test_all) if pr[0] in scores and pr[1] in scores]
+                m = pair_metrics(data, test_pairs, scores)
+                src = Path(args.age_results).stem.replace("_seed{seed}", "") if args.age_results else ""
+                name = METHOD_NAMES[method].format(enc=enc, src=src) + (f" [{frac:.0%} of training wells]" if frac < 1 else "")
+                res = {"task": "age_pairs", "method": name, "split": split, "seed": seed, **m,
+                       "train_fraction": frac, "subset_rep": rep,
+                       "train_pair_accuracy": float(np.mean(train_acc)) if train_acc else None,
+                       "per_recording": per_recording(data, scores), "args": {k: str(v) for k, v in vars(args).items()}}
+                tag = f"_frac{frac:g}_rep{rep}" if frac < 1 else ""
+                out = args.results_dir / f"pairs_{method}{'_' + enc if method.startswith('net') else ''}{tag}_{split}_seed{seed}.json"
+                out.write_text(json.dumps(res, indent=1))
+                tr = f" | training pairs {res['train_pair_accuracy']:.3f}" if train_acc else ""
+                print(f"{method} seed {seed}{f' rep {rep}' if frac < 1 else ''}: pair accuracy {m['pair_accuracy']:.3f} | "
+                      f"6/15 {m['acc_6_15']:.3f}, 15/22 {m['acc_15_22']:.3f}, 22/29 {m['acc_22_29']:.3f} | "
+                      f"active pairs {m['pair_accuracy_active']:.3f}{tr} ({time.time() - t0:.0f} s) -> {out.name}", flush=True)
     summarize(args.results_dir)
 
 

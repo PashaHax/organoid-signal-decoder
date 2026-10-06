@@ -135,3 +135,13 @@ def test_frozen_encoder_stays_in_eval_mode(tmp_path):
     enc, _ = tiny_encoder(tmp_path)
     model = PairScorer(enc).train()
     assert model.training and model.well.mix.training and not model.well.encoder.training
+
+
+def test_subsample_wells_keeps_whole_wells():
+    from src.training.pairs_kcl import subsample_wells
+    data = [rec(f"W{w}", d) for w in range(10) for d in DAYS]
+    idx = subsample_wells(data, range(40), 0.3, rep=0)
+    kept = {data[i].well.subject for i in idx}
+    assert len(kept) == 3 and len(idx) == 12  # every recording of a kept well
+    assert set(subsample_wells(data, range(40), 0.3, rep=1)) != set(idx)  # another subset per rep
+    assert list(subsample_wells(data, range(40), 1.0, rep=0)) == list(range(40))
