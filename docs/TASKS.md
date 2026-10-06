@@ -245,7 +245,7 @@ Give the head the baseline's 9 whole-recording features next to the network's em
 
 ## 14. Rules for the cross-lab age test (DANDI:001872)
 
-**Status: draft written 2026-10-06 (`docs/cross_lab_test.md`); needs the team to agree on decisions D1-D5 there.**
+**Status: draft written 2026-10-06 (`docs/cross_lab_test.md`); needs the team to agree on decisions D1-D5 there. Same-organoid check done (yes, see the doc). Test script ready and tested on synthetic data only: `src/training/cross_lab.py` (step 1 scores without ages, step 2 only after the scores are committed).**
 
 Before anything is run on 001872, write down exactly how the test works, so it can't be adjusted after seeing results. KCL ages are 6-29 days after dissociation; 001872 ages are 41-75 days, and its activity *falls* after day 57 while KCL's rises, so "more activity = older" fails there. Exact-day classes don't transfer; ordering of the same organoid's recordings across days probably does (days 52-75, `sample-well000..023`). Decide: which recordings count, which measure is the headline, what counts as success, and which models get tested (all of them, once).
 

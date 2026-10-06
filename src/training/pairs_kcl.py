@@ -184,13 +184,18 @@ def score_recordings(model: PairScorer, data, idx, n_bins: int, device, batch_si
     return out
 
 
-def logreg_scores(data, train_pairs, test_idx) -> dict[int, float]:
-    """Linear score w . features, w from logistic regression on (later - earlier) feature differences, both orders."""
-    X = np.stack([d.feats for d in data])
-    sd = X[sorted({i for p in train_pairs for i in p})].std(0).clip(min=1e-6)
-    D = np.stack([(X[b] - X[a]) / sd for a, b in train_pairs])
+def fit_logreg_weights(X: np.ndarray, pairs: list[tuple[int, int]]) -> np.ndarray:
+    """w for the linear score X @ w: logistic regression on (later - earlier) feature differences, both orders, no intercept."""
+    sd = X[sorted({i for p in pairs for i in p})].std(0).clip(min=1e-6)
+    D = np.stack([(X[b] - X[a]) / sd for a, b in pairs])
     clf = LogisticRegression(C=0.1, fit_intercept=False, max_iter=5000).fit(np.r_[D, -D], np.r_[np.ones(len(D)), np.zeros(len(D))])
-    w = clf.coef_[0] / sd
+    return clf.coef_[0] / sd
+
+
+def logreg_scores(data, train_pairs, test_idx) -> dict[int, float]:
+    """Linear score w . features, w fitted on the training pairs (fit_logreg_weights)."""
+    X = np.stack([d.feats for d in data])
+    w = fit_logreg_weights(X, train_pairs)
     return {i: float(X[i] @ w) for i in test_idx}
 
 
