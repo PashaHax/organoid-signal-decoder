@@ -234,7 +234,7 @@ def per_recording(data: list[WellData], scores: dict[int, float]) -> list[dict]:
     """Test scores with what's needed to break results down (batch, cell line, day, activity)."""
     return [{"session": data[i].well.session, "subject": data[i].well.subject, "batch": data[i].well.batch,
              "cell_line": data[i].well.cell_line, "dpd": int(data[i].well.dpd), "plate": data[i].well.plate,
-             "n_active": int(data[i].feats[ACTIVE]), "score": round(float(s), 6)} for i, s in sorted(scores.items())]
+             "n_active": int(data[i].feats[ACTIVE]), "score": float(s)} for i, s in sorted(scores.items())]
 
 
 def main() -> None:
