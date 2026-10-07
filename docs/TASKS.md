@@ -267,6 +267,7 @@ Before anything is run on 001872, write down exactly how the test works, so it c
 **Network (variants 18 and 19):** the whole-well encoder with the per-fold multi-dataset encoders (frozen, the best setting so far) embeds each recording; a linear head scores the pair from the *difference* of the two embeddings, so swapping the recordings flips the answer exactly. 2000 steps, 3 seeds.
 - Variant 18: embedding difference only.
 - Variant 19: embedding difference + the 9 feature differences (does the network add information beyond the features?).
+- Variant 20 (declared 2026-10-07, after seeing variant 18 seed 0; see `docs/experiments.md`): variant 18's 3 seeds averaged, 50/50 with the logistic-regression score, from saved scores.
 
 **Success (fixed now):** variant 18 beats the logistic regression bar on the headline by more than its own spread across seeds. Variant 19 above the bar counts only as "network + features", not as the network alone.
 

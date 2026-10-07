@@ -7,6 +7,7 @@ Development batches 1-2 only. Sections, each can run on its own:
   breakdown   where the paired models fail: by day pair, test batch, cell line, activity; training vs test accuracy
   length      data efficiency 2: models trained on full recordings, test recordings cut to their first 30 s - 5 min
   throughput  parameters, training and inference speed, data preparation time on this machine
+  ensemble    variant 20 (declared 2026-10-07): variant 18's 3 seeds averaged, 50/50 with logistic regression
 
     python scripts/kcl_eval_report.py --sections age curve                # minutes, CPU only
     python scripts/kcl_eval_report.py --sections breakdown length throughput   # after the pairs_kcl runs
@@ -247,6 +248,28 @@ def section_length(wells, recs, data, models_dir: Path) -> dict:
     return {k: {str(t): v for t, v in d.items()} for k, d in out.items()}
 
 
+# ---- variant 20: ensemble from saved scores --------------------------------------------------
+
+def section_ensemble() -> dict:
+    from src.training.pairs_ensemble import accuracy, pair_outcomes, variant20, well_bootstrap_diff
+    lr = json.loads((RESULTS / "pairs_logreg_dev_seed0.json").read_text())["per_recording"]
+    nets = {json.loads(f.read_text())["seed"]: json.loads(f.read_text())["per_recording"]
+            for f in RESULTS.glob("pairs_net_enc*_dev_seed*.json")}
+    if sorted(nets) != [0, 1, 2]:
+        print(f"\n## Variant 20: needs variant 18 seeds 0, 1, 2 (have {sorted(nets)})")
+        return {}
+    ens = pair_outcomes(lr, variant20(lr, [nets[k] for k in (0, 1, 2)]))
+    bar = pair_outcomes(lr, {r["session"]: r["score"] for r in lr})
+    diff, ci = well_bootstrap_diff(ens, bar)
+    by_day = {f"{a}/{b}": accuracy([o for o in ens if (o[1], o[2]) == (a, b)]) for a, b in ((6, 15), (15, 22), (22, 29))}
+    out = {"pair_accuracy": accuracy(ens), "minus_bar": diff, "minus_bar_ci95": ci, "beats_bar": ci[0] > 0, "by_day_pair": by_day}
+    print("\n## Variant 20: ensemble (variant 18 seeds averaged, 50/50 with logistic regression)\n")
+    print(f"pair accuracy {out['pair_accuracy']:.3f} | " + ", ".join(f"{k} {v:.3f}" for k, v in by_day.items()))
+    print(f"vs logistic regression: {diff:+.3f}, 95% interval [{ci[0]:+.3f}, {ci[1]:+.3f}] (resampling wells) -> "
+          f"{'beats the bar' if out['beats_bar'] else 'does not beat the bar'}")
+    return out
+
+
 # ---- throughput ----------------------------------------------------------------------------------
 
 def sync(device):
@@ -312,8 +335,8 @@ def section_throughput(ckpt: Path) -> dict:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--sections", nargs="+", choices=["age", "curve", "breakdown", "length", "throughput"],
-                   default=["age", "curve", "breakdown", "length", "throughput"])
+    p.add_argument("--sections", nargs="+", choices=["age", "curve", "breakdown", "length", "throughput", "ensemble"],
+                   default=["age", "curve", "breakdown", "ensemble", "length", "throughput"])
     p.add_argument("--models", type=Path, default=Path("checkpoints/pairs"), help="Saved networks (pairs_kcl --save-models)")
     p.add_argument("--ckpt", type=Path, default=Path("checkpoints/enc_multi_excl1.pt"), help="Encoder for the throughput test")
     args = p.parse_args()
@@ -330,6 +353,8 @@ def main() -> None:
             report["length"] = section_length(*light, args.models)
         elif s == "throughput":
             report["throughput"] = section_throughput(args.ckpt)
+        elif s == "ensemble":
+            report["ensemble"] = section_ensemble()
     OUT.write_text(json.dumps(report, indent=1, default=str))
     print(f"\nwrote {OUT}")
 
