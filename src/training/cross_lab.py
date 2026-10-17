@@ -40,6 +40,7 @@ from src.training.pairs_kcl import fit_logreg_weights, score_recordings, train_s
 from src.training.train import get_device
 
 MANIFEST = Path("data/processed/spikes/manifest.csv")
+SPIKES_6SD = Path("data/processed/spikes_k6")  # 001872 re-detected at KCL's 6 SD threshold (rules D1)
 SCORES = Path("docs/cross_lab_scores.json")
 RESULTS = Path("docs/cross_lab_results.json")
 LONGITUDINAL = "sub-sample-well"  # the 24 organoids recorded at days 52-75; sub-sample2-* (day 41) are other organoids
@@ -55,12 +56,23 @@ WELL_RATE = FEATURES.index("log_well_rate")
 
 # ---- 001872 recordings, loaded without their ages ------------------------------------------
 
-def longitudinal_paths(manifest: Path = MANIFEST) -> list[tuple[str, str, str]]:
-    """(session, subject, path) of the longitudinal organoids' recordings. The age column is not read."""
+def longitudinal_paths(manifest: Path = MANIFEST, spikes_root: Path | None = None) -> list[tuple[str, str, str]]:
+    """(session, subject, path) of the longitudinal organoids' recordings. The age column is not read.
+
+    spikes_root: read the same recordings from another spike cache (e.g. the 6 SD re-detection)."""
     with open(manifest) as f:
         rows = [{k: r[k] for k in ("dataset", "subject", "session", "path")} for r in csv.DictReader(f)]
-    return [(r["session"], r["subject"], r["path"]) for r in rows
-            if r["dataset"] == "001872" and r["subject"].startswith(LONGITUDINAL)]
+    return [(r["session"], r["subject"],
+             str(spikes_root / r["dataset"] / r["subject"] / f"{r['session']}.npz") if spikes_root else r["path"])
+            for r in rows if r["dataset"] == "001872" and r["subject"].startswith(LONGITUDINAL)]
+
+
+def detection_thresholds(recordings: list[tuple[str, str, str]]) -> set:
+    """Spike thresholds (noise SDs) the files were detected with; refuses if any file is missing."""
+    missing = [p for _, _, p in recordings if not Path(p).exists()]
+    if missing:
+        raise SystemExit(f"{len(missing)} of {len(recordings)} 001872 files are missing, e.g. {missing[0]}")
+    return {SpikeRecording.load(p).meta.extra.get("threshold_k") for _, _, p in recordings}
 
 
 def load_blind(path: str | Path) -> SpikeRecording:
@@ -232,13 +244,16 @@ def step_score(args) -> None:
                          "docs/cross_lab_test.md (Changes) and move the old file aside first.")
     device = get_device()
     scorers, whole = train_scorers(args, device)
-    recordings = longitudinal_paths()
+    recordings = longitudinal_paths(spikes_root=args.spikes_root)
+    thresholds = detection_thresholds(recordings)
+    print(f"001872 files from {args.spikes_root}, detected at {sorted(map(str, thresholds))} noise SDs")
     print(f"001872: {len(recordings)} recordings of {len({r[1] for r in recordings})} organoids (ages not read)")
     scored = score_all(recordings, scorers, whole, layout=args.layout)
     add_seed_means(scored, args.seeds)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps({"rules": "docs/cross_lab_test.md", "code_commit": git_commit(), "ckpt": str(args.ckpt),
-                                    "layout": args.layout, "seeds": args.seeds, "recordings": scored}, indent=1))
+                                    "layout": args.layout, "spikes_root": str(args.spikes_root),
+                                    "threshold_k": sorted(map(str, thresholds)), "seeds": args.seeds, "recordings": scored}, indent=1))
     print(f"wrote {args.out}. Commit it, then run --evaluate.")
 
 
@@ -328,6 +343,8 @@ def main() -> None:
     g.add_argument("--evaluate", action="store_true", help="Step 2: read ages, compute the measures (scores must be committed)")
     p.add_argument("--ckpt", default="checkpoints/enc_multi_exclfinal.pt",
                    help="Encoder pretrained without KCL batch 3 only (the final-test encoder)")
+    p.add_argument("--spikes-root", type=Path, default=SPIKES_6SD,
+                   help="001872 spike cache: 6 SD re-detection (default, rules D1a) or data/processed/spikes (5 SD, D1b)")
     p.add_argument("--layout", choices=["grid", "spread"], default="grid",
                    help="How 16 electrodes are picked from ~1,000 (docs/cross_lab_test.md, rule 2 / D2)")
     p.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])

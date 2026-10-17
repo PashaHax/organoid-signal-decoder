@@ -168,3 +168,17 @@ def test_train_scorers_end_to_end_on_tiny_models(tmp_path, monkeypatch):
     assert ((scorers["age_model_seed0"](pieces) >= 6) & (scorers["age_model_seed0"](pieces) <= 29)).all()
     s = whole["net_all_electrodes_seed0"]([as_well_data(p) for p in all_electrode_pieces(rec, piece_s=30.0)])
     assert s.shape == (2,) and np.isfinite(s).all()
+
+
+def test_spikes_root_reads_the_same_recordings_from_another_cache(tmp_path):
+    from src.training.cross_lab import detection_thresholds
+    manifest = tmp_path / "manifest.csv"
+    manifest.write_text("dataset,subject,session,age,path\n001872,sub-sample-well000,a,P52D,old/a.npz\n")
+    root = tmp_path / "k6"
+    assert longitudinal_paths(manifest, root) == [("a", "sub-sample-well000", str(root / "001872" / "sub-sample-well000" / "a.npz"))]
+    with pytest.raises(SystemExit, match="missing"):
+        detection_thresholds(longitudinal_paths(manifest, root))
+    rec = hd_recording()
+    rec.meta.extra["threshold_k"] = 6.0
+    rec.save(root / "001872" / "sub-sample-well000" / "a.npz")
+    assert detection_thresholds(longitudinal_paths(manifest, root)) == {6.0}

@@ -126,7 +126,9 @@ KCL batch 3 excluded (`checkpoints/enc_multi_exclfinal.pt`, see open checks).
 
 - **D1. Spike threshold.** (a) Re-stream 001872 with the 6x threshold before the test, the same as
   KCL (recommended: about 18 h unattended on any machine, no work for us, removes a known
-  mismatch); (b) keep 5x and list it as a limitation.
+  mismatch); (b) keep 5x and list it as a limitation. The re-detection is in `data/processed/spikes_k6/` (first file: half the
+  spikes of the 5x version); the script reads it by default (`--spikes-root`) and records the threshold
+  in the scores file.
 - **D2. Making 001872 KCL-shaped** (rule 2). (a) KCL's 4 x 4, 350 um grid at 20 random places
   (recommended, `--layout grid`: the same geometry the models were trained on); (b) 16 electrodes
   spread over the whole recorded area by farthest-point sampling (`--layout spread`; ~700 um
