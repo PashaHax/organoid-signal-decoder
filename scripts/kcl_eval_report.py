@@ -325,11 +325,11 @@ def section_throughput(ckpt: Path) -> dict:
     print("| measure | value |\n|---|---|")
     for name in ("variant 18", "variant 19"):
         print(f"| parameters, {name} | {out[name]['parameters']:,} total, {out[name]['trainable']:,} trained |")
-    print(f"| data preparation (load, bin, features) | {prep:.2f} s per recording |")
-    print(f"| feature extraction only (logistic regression input) | {out['features_s_per_recording']:.2f} s per recording |")
+    print(f"| data preparation (load, bin, features) | {prep * 1000:.1f} ms per recording |")
+    print(f"| feature extraction only (logistic regression input) | {out['features_s_per_recording'] * 1000:.1f} ms per recording |")
     print(f"| training | {step_s:.3f} s per step, {out['train_windows_per_s']:.0f} windows/s; 2000 steps = {out['train_2000_steps_min']:.1f} min |")
     print(f"| inference, network | {inf:.2f} s per 5-minute recording ({out['inference_windows_per_s']:.0f} windows/s) |")
-    print(f"| logistic regression fit (all training pairs) | {out['logreg_fit_s']:.2f} s |")
+    print(f"| logistic regression fit (all training pairs) | {out['logreg_fit_s'] * 1000:.1f} ms |")
     return out
 
 
