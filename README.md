@@ -1,5 +1,7 @@
 # Organoid Signal Decoder
 
+[![tests](https://github.com/PashaHax/organoid-signal-decoder/actions/workflows/tests.yml/badge.svg)](https://github.com/PashaHax/organoid-signal-decoder/actions/workflows/tests.yml)
+
 A deep learning system that decodes neural organoid multi-electrode array (MEA) recordings into classified activity patterns, built to work on **other labs' recordings**, not just the datasets it was trained on.
 
 Brain organoids on MEAs produce dense, noisy, multi-channel recordings, and every lab records them differently: different hardware (3-electrode shell MEAs, 24-well Axion plates with 16 electrodes per well, ~1000-electrode MaxWell HD-MEAs), sampling rates, units, and stimulation protocols. Most models trained on one lab's data break on the next. This project is designed for cross-dataset generalization from the start, so a researcher can upload their own recording, get standard activity metrics and decoded activity patterns, and fine-tune a small classifier on their own labels.
