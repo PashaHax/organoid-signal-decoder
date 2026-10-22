@@ -143,9 +143,11 @@ Measured on the M1 Pro GPU (Apple Metal) with no other training running:
 | data preparation | 1.3 ms per recording (load, bin, features) |
 | logistic regression | 1.0 ms per recording for its features, 3 ms to fit on all training pairs |
 
-The frozen encoder dominates the cost of training: its output for a given window never changes, so caching it
-once would cut a training run from minutes to seconds (not built yet). For the web app, scoring is fast enough
-to run per upload.
+The frozen encoder dominates the cost of training: its output for a given window never changes. **Encoder cache
+(added 2026-10-22, `pairs_kcl --cache`):** computed once per window (about 3 minutes per encoder on the RTX 4070
+laptop), a training run takes 25-30 s instead of ~14 minutes, with the same results (variant 18 0.772 vs 0.774,
+variant 19 0.778 vs 0.779; `docs/experiments.md`, configuration 21). For the web app, scoring is fast enough to
+run per upload.
 
 ## 6. Single-recording age (the original task)
 
