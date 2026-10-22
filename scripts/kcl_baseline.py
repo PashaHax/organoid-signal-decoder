@@ -34,7 +34,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.data.kcl import TASKS, age_metrics, batch_folds, select_wells, task_label, well_features  # noqa: E402
+from src.data.kcl import FINAL_TEST_BATCHES, TASKS, age_metrics, batch_folds, select_wells, task_label, well_features  # noqa: E402
 
 AXION_CSV = Path("data/raw/kcl/part1/Well_averages_developmenttimecourse_withNAP.csv")
 LABEL_COLUMNS = {"recording_filename_well", "plate_number", "batch", "age_DPD", "well_id", "cell_line"}
@@ -74,6 +74,31 @@ def classifier(kind: str = "rf", seed: int = 0):
     return make_pipeline(SimpleImputer(strategy="median"), clf)
 
 
+def fold_predictions(X, y, batch, levels, model: str, seed: int, final_test: bool = False):
+    """Class probabilities from leave-one-batch-out (or, with final_test, batches 1-2 -> batch 3).
+
+    Returns (proba, scored): proba is filled only for the test rows of the folds; scored marks those rows. In
+    development every row is a test row of some fold; in the final test only the reserved batch is."""
+    proba = np.zeros((len(y), len(levels)))
+    scored = np.zeros(len(y), bool)
+    for _, test in batch_folds(batch, final_test):
+        clf = classifier(model, seed).fit(X[~test], y[~test])
+        cols = [levels.index(c) for c in clf.classes_]
+        proba[np.ix_(test, cols)] = clf.predict_proba(X[test])
+        scored |= test
+    return proba, scored
+
+
+def fold_metrics(task: str, y, proba, scored, levels, subjects) -> dict:
+    """Measures over the scored (predicted) rows only; rows a fold never predicted are never counted."""
+    idx = np.flatnonzero(scored)
+    y, proba, subjects = np.asarray(y)[idx], proba[idx], [subjects[i] for i in idx]
+    if task == "age":
+        return age_metrics(y, proba, levels, subjects)
+    pred = np.array(levels)[proba.argmax(1)]
+    return {"balanced_accuracy": float(balanced_accuracy_score(y, pred)), "n_wells": int(len(idx))}
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--task", choices=TASKS, default="age")
@@ -106,19 +131,15 @@ def main() -> None:
           if args.task == "age" else f"\n{'model':8} {'features':9} {'balanced accuracy':>17}")
     for model in args.models:
         for name, X in feats.items():
-            proba = np.zeros((len(y), len(levels)))
-            for _, test in batch_folds(batch, args.final_test):
-                clf = classifier(model, args.seed).fit(X[~test], y[~test])
-                cols = [levels.index(c) for c in clf.classes_]
-                proba[np.ix_(test, cols)] = clf.predict_proba(X[test])
+            proba, scored = fold_predictions(X, y, batch, levels, model, args.seed, args.final_test)
+            if args.final_test:
+                assert set(batch[scored]) == set(FINAL_TEST_BATCHES), "final scores must come from the reserved batch only"
+            m = fold_metrics(args.task, y, proba, scored, levels, subjects)
             if args.task == "age":
-                m = age_metrics(y, proba, levels, subjects)
                 print(f"{model:8} {name:9} {m['balanced_accuracy']:9.3f} {m['within_one_step']:8.3f} "
-                      f"{m['early_late']:9.3f} {m['ordering']:8.3f} {m['mae_days']:7.1f}")
+                      f"{m['early_late']:9.3f} {m['ordering']:8.3f} {m['mae_days']:7.1f}  ({m['n_wells']} wells scored)")
             else:
-                pred = np.array(levels)[proba.argmax(1)]
-                m = {"balanced_accuracy": float(balanced_accuracy_score(y, pred))}
-                print(f"{model:8} {name:9} {m['balanced_accuracy']:17.3f}")
+                print(f"{model:8} {name:9} {m['balanced_accuracy']:17.3f}  ({m['n_wells']} wells scored)")
             tag = "final" if args.final_test else "dev"
             out = RESULTS / f"baseline_{args.task}_{model}_{name}_{tag}_seed{args.seed}.json"
             out.write_text(json.dumps({"method": f"baseline {model} ({name} features)", "task": args.task,
