@@ -8,6 +8,7 @@ Development batches 1-2 only. Sections, each can run on its own:
   length      data efficiency 2: models trained on full recordings, test recordings cut to their first 30 s - 5 min
   throughput  parameters, training and inference speed, data preparation time on this machine
   ensemble    variant 20 (declared 2026-10-07): variant 18's 3 seeds averaged, 50/50 with logistic regression
+  confidence  (declared 2026-10-22) accuracy vs coverage by |score difference|, calibration of stated confidence
 
     python scripts/kcl_eval_report.py --sections age curve                # minutes, CPU only
     python scripts/kcl_eval_report.py --sections breakdown length throughput   # after the pairs_kcl runs
@@ -270,6 +271,45 @@ def section_ensemble() -> dict:
     return out
 
 
+# ---- confidence: accuracy vs coverage, calibration --------------------------------------------------
+
+def section_confidence() -> dict:
+    from src.training.pairs_ensemble import (COVERAGES, as_scores, calibration, coverage_accuracy, pair_margins,
+                                             variant20)
+    runs = defaultdict(list)
+    for f in sorted(RESULTS.glob("pairs_*_dev_seed*.json")):
+        r = json.loads(f.read_text())
+        if "per_recording" in r and r.get("train_fraction", 1.0) == 1.0:
+            runs[f.name.split("_dev_")[0].replace("pairs_", "")].append(r)
+    names = {"logreg": "logistic regression", "net_enc_multi_exclfold": "variant 18",
+             "net_features_enc_multi_exclfold": "variant 19"}
+    out = {}
+    for key, rs in runs.items():
+        cov = [coverage_accuracy(pair_margins(r["per_recording"], as_scores(r["per_recording"]))) for r in rs]
+        cal = [calibration(pair_margins(r["per_recording"], as_scores(r["per_recording"]))) for r in rs]
+        out[names.get(key, key)] = {"coverage": {c: float(np.mean([x[c] for x in cov])) for c in COVERAGES},
+                                    "ece": float(np.mean([x["ece"] for x in cal])), "calibration_seed0": cal[0]["bins"]}
+    if "logreg" in runs and "net_enc_multi_exclfold" in runs and len(runs["net_enc_multi_exclfold"]) == 3:
+        lr = runs["logreg"][0]["per_recording"]
+        nets = sorted(runs["net_enc_multi_exclfold"], key=lambda r: r["seed"])
+        v20 = variant20(lr, [r["per_recording"] for r in nets])
+        out["variant 20"] = {"coverage": coverage_accuracy(pair_margins(lr, v20)), "ece": None}
+    print("\n## Confidence: accuracy on the most confident share of pairs (pairs ranked by |score difference|)\n")
+    print("| method | " + " | ".join(f"{c:.0%} answered" for c in COVERAGES) + " | calibration gap (ECE) |")
+    print("|---|" + "---|" * (len(COVERAGES) + 1))
+    for m, v in out.items():
+        print(f"| {m} | " + " | ".join(f"{v['coverage'][c]:.3f}" for c in COVERAGES)
+              + f" | {v['ece']:.3f} |" if v["ece"] is not None else f"| {m} | "
+              + " | ".join(f"{v['coverage'][c]:.3f}" for c in COVERAGES) + " | - |")
+    for m in ("logistic regression", "variant 19"):
+        if m in out:
+            print(f"\nCalibration, {m} (seed 0): stated confidence vs how often it was right\n")
+            print("| stated | pairs | mean stated | observed |\n|---|---|---|---|")
+            for b in out[m]["calibration_seed0"]:
+                print(f"| {b['bin']} | {b['n']} | {b['stated']:.2f} | {b['observed']:.2f} |")
+    return {m: {**v, "coverage": {str(c): a for c, a in v["coverage"].items()}} for m, v in out.items()}
+
+
 # ---- throughput ----------------------------------------------------------------------------------
 
 def sync(device):
@@ -335,7 +375,8 @@ def section_throughput(ckpt: Path) -> dict:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--sections", nargs="+", choices=["age", "curve", "breakdown", "length", "throughput", "ensemble"],
+    p.add_argument("--sections", nargs="+", choices=["age", "curve", "breakdown", "length", "throughput", "ensemble",
+                                                     "confidence"],
                    default=["age", "curve", "breakdown", "ensemble", "length", "throughput"])
     p.add_argument("--models", type=Path, default=Path("checkpoints/pairs"), help="Saved networks (pairs_kcl --save-models)")
     p.add_argument("--ckpt", type=Path, default=Path("checkpoints/enc_multi_excl1.pt"), help="Encoder for the throughput test")
@@ -355,6 +396,8 @@ def main() -> None:
             report["throughput"] = section_throughput(args.ckpt)
         elif s == "ensemble":
             report["ensemble"] = section_ensemble()
+        elif s == "confidence":
+            report["confidence"] = section_confidence()
     OUT.write_text(json.dumps(report, indent=1, default=str))
     print(f"\nwrote {OUT}")
 

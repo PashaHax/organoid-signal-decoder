@@ -18,6 +18,9 @@ raw output in `data/processed/kcl/results/eval_report.json`._
   full-data level with half the wells and overfits below a quarter. Which wells are in the training set moves
   results by about +/-0.01, more than any method difference. Recording length matters more than the model:
   30 s -> 5 min adds 0.08, still rising at 5 min. The network handles short recordings better (0.709 vs 0.690 at 30 s).
+- **Confidence (added 2026-10-22):** the network knows better when it's right. Answering only its most confident
+  half of pairs, variant 19 is right 93.0% of the time vs 90.5% for logistic regression (+1.9 to +3.0 points
+  across seeds, 95% intervals above 0), and its stated confidence is better calibrated (gap 0.03 vs 0.06).
 - **Speed (M1 Pro GPU):** 0.21 s to score a 5-minute recording; 13.6 min per training run. Logistic regression
   needs about 1 ms per recording.
 - **Augmentation: not needed now.** There is almost no overfitting (training vs test gap +0.02), the learning curve
@@ -160,12 +163,35 @@ Silent recordings look like day 6, so most errors are older silent recordings ca
 are at chance (0.250), active ones at 0.440. By cell line: KOLF 0.531, H9 0.500, 59XY 0.458, 272XX 0.427,
 SCT 0.406, H1 0.250.
 
+## 6b. Confidence (added 2026-10-22)
+
+Declared before computing (`docs/experiments.md`, 2026-10-22): rank pairs by how far apart the two scores are
+(no labels used), and measure accuracy on the most confident share; and compare each model's stated confidence,
+sigmoid(score difference), with how often it was right.
+
+| method | 100% answered | 90% | 70% | 50% | 30% | calibration gap (ECE) |
+|---|---|---|---|---|---|---|
+| Variant 19 (3 seeds) | 0.779 | 0.810 | **0.879** | **0.930** | **0.970** | 0.029 |
+| Variant 20 | 0.777 | 0.807 | 0.873 | 0.928 | 0.961 | - |
+| Variant 18 (3 seeds) | 0.774 | 0.804 | 0.868 | 0.926 | 0.960 | **0.024** |
+| Logistic regression | 0.775 | 0.805 | 0.855 | 0.905 | 0.950 | 0.056 |
+
+All methods are right about equally often overall, but **the network ranks its own confidence better**: its most
+confident answers are more reliable. Variant 19 minus logistic regression, resampling wells (an uncertainty check
+added after seeing the table above): at 50% answered +0.030, +0.025, +0.019 for the three seeds, 95% intervals
+all above 0 (e.g. +0.007 to +0.053); at 70% answered +0.021 to +0.028, intervals touching 0. Calibration: when
+logistic regression says 64% sure it is right 77% of the time (underconfident); variant 19 says 64% and is right
+60%, 85% and right 89%, 97% and right 94%. This is the network's second consistent advantage after short
+recordings, and the most useful one for the web app. It is a development result; the final tests report it too.
+
 ## 7. What this means in use
 
 - **Tracking one culture over time:** with at least one active recording in a pair, the older one is picked 85%
   of the time. If the app answers "not enough activity" for pairs of silent recordings, it still answers 70% of
   questions, at 85%. For a culture recorded 4 times, all 4 are put in exactly the right order for 64-67% of
   cultures active on every day (31% of all cultures); mean rank correlation with true age 0.61.
+- **Answering only when confident:** answering the most confident half of pairs, variant 19 is right 93% of the
+  time; the most confident 30%, 97%. The app can show this as a confidence level next to each answer.
 - **Age of a single recording:** a rough estimate only (exact day 43%, within one time point 75%); show a range.
 - **Comparing groups** (e.g. a drug vs control across many cultures): errors average out, so group-level
   differences are far more reliable than any single call. This is the strongest use.
