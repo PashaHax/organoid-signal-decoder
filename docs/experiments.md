@@ -9,7 +9,7 @@ ordering of same-well recordings from different days (chance 0.50), mean error i
 Each row is the mean +/- SD over seeds. Regenerate with `python scripts/summarize_kcl_results.py`.
 
 <!-- results:begin -->
-_Updated 2026-10-04 at commit 3682ba5, task: age._
+_Updated 2026-10-22 at commit 544ffbc, task: age._
 
 ## Development (batches 1-2, leave-one-batch-out)
 
@@ -41,7 +41,16 @@ _Updated 2026-10-04 at commit 3682ba5, task: age._
 
 ## Final test (batch 3)
 
-_No results yet._
+| method | seeds | exact day | within 1 | younger/older | ordering | error (days) |
+|---|---|---|---|---|---|---|
+| baseline rf (axion features) | 3 | 0.442 +/- 0.004 | 0.855 +/- 0.005 | 0.658 +/- 0.003 | 0.798 +/- 0.011 | 5.8 +/- 0.0 |
+| baseline gb (axion features) | 3 | 0.439 +/- 0.000 | 0.826 +/- 0.000 | 0.614 +/- 0.000 | 0.692 +/- 0.000 | 5.7 +/- 0.0 |
+| baseline rf (ours features) | 3 | 0.428 +/- 0.006 | 0.851 +/- 0.005 | 0.677 +/- 0.008 | 0.697 +/- 0.002 | 6.1 +/- 0.0 |
+| ensemble 0.5/0.5: whole-well encoder, frozen pretrained (enc_multi_exclfold) + baseline logreg (ours) | 3 | 0.413 +/- 0.001 | 0.842 +/- 0.006 | 0.686 +/- 0.007 | 0.759 +/- 0.015 | 6.2 +/- 0.1 |
+| baseline gb (ours features) | 3 | 0.408 +/- 0.000 | 0.841 +/- 0.000 | 0.683 +/- 0.000 | 0.667 +/- 0.000 | 6.5 +/- 0.0 |
+| whole-well encoder, frozen pretrained (enc_multi_exclfold) | 3 | 0.405 +/- 0.016 | 0.831 +/- 0.028 | 0.709 +/- 0.023 | 0.761 +/- 0.008 | 6.3 +/- 0.1 |
+| baseline logreg (axion features) | 3 | 0.401 +/- 0.000 | 0.822 +/- 0.000 | 0.613 +/- 0.000 | 0.711 +/- 0.000 | 5.9 +/- 0.0 |
+| baseline logreg (ours features) | 3 | 0.399 +/- 0.000 | 0.811 +/- 0.000 | 0.637 +/- 0.000 | 0.678 +/- 0.000 | 6.3 +/- 0.0 |
 
 <!-- results:end -->
 
