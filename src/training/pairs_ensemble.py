@@ -69,3 +69,43 @@ def well_bootstrap_diff(a, b, n_boot: int = 10_000, seed: int = 0) -> tuple[floa
     idx = np.random.default_rng(seed).integers(0, len(wells), (n_boot, len(wells)))
     diff = sa[idx].sum(1) / ca[idx].sum(1) - sb[idx].sum(1) / cb[idx].sum(1)
     return accuracy(a) - accuracy(b), [float(np.percentile(diff, 2.5)), float(np.percentile(diff, 97.5))]
+
+
+# ---- confidence (declared 2026-10-22, before computing it): accuracy vs coverage, calibration --------------
+
+COVERAGES = (1.0, 0.9, 0.7, 0.5, 0.3)
+CAL_BINS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+
+
+def pair_margins(per_rec: list[dict], scores: dict[str, float]) -> list[tuple[str, int, int, float]]:
+    """(well, younger day, older day, older score - younger score) for every pair of a well's recordings."""
+    by = defaultdict(list)
+    for r in per_rec:
+        by[r["subject"]].append(r)
+    return [(w, a["dpd"], b["dpd"], scores[b["session"]] - scores[a["session"]])
+            for w, recs in by.items() for a, b in itertools.combinations(sorted(recs, key=lambda r: r["dpd"]), 2)
+            if a["dpd"] != b["dpd"]]
+
+
+def _correct(m: float) -> float:
+    return 1.0 if m > 0 else 0.5 if m == 0 else 0.0
+
+
+def coverage_accuracy(margins, coverages=COVERAGES) -> dict[float, float]:
+    """Accuracy on the most confident share of pairs, confidence = |score difference| (no labels used to rank)."""
+    order = sorted(margins, key=lambda m: -abs(m[3]))
+    return {c: float(np.mean([_correct(m[3]) for m in order[: max(1, int(round(c * len(order))))]])) for c in coverages}
+
+
+def calibration(margins, bins=CAL_BINS) -> dict:
+    """Stated confidence sigmoid(|difference|) vs how often that call is right, per bin, plus the weighted gap (ECE)."""
+    conf = 1 / (1 + np.exp(-np.abs(np.array([m[3] for m in margins]))))
+    right = np.array([_correct(m[3]) for m in margins])
+    rows, ece = [], 0.0
+    for lo, hi in zip(bins[:-1], bins[1:]):
+        sel = (conf >= lo) & ((conf < hi) | (hi == bins[-1]))
+        if sel.any():
+            rows.append({"bin": f"{lo:.1f}-{hi:.1f}", "n": int(sel.sum()), "stated": float(conf[sel].mean()),
+                         "observed": float(right[sel].mean())})
+            ece += sel.mean() * abs(conf[sel].mean() - right[sel].mean())
+    return {"bins": rows, "ece": float(ece)}

@@ -38,3 +38,25 @@ def test_pair_outcomes_and_bootstrap():
     assert len(good) == 10 * 6 and accuracy(good) == 1.0 and accuracy(tie) == 0.5
     d, ci = well_bootstrap_diff(good, tie)
     assert d == 0.5 and ci == [0.5, 0.5]
+
+
+def test_coverage_accuracy_ranks_by_confidence_without_labels():
+    from src.training.pairs_ensemble import coverage_accuracy
+    # confident pairs are right, unsure ones wrong: accuracy rises as coverage shrinks
+    margins = [("w", 6, 15, 5.0), ("w", 6, 22, 4.0), ("w", 15, 22, -0.1), ("w", 15, 29, -0.2)]
+    acc = coverage_accuracy(margins, (1.0, 0.5))
+    assert acc[1.0] == 0.5 and acc[0.5] == 1.0
+
+
+def test_calibration_of_a_well_calibrated_model_is_close():
+    from src.training.pairs_ensemble import calibration
+    rng = np.random.default_rng(0)
+    margins = []
+    for _ in range(20000):
+        m = rng.normal(0, 2)  # true logit
+        p_right = 1 / (1 + np.exp(-abs(m)))
+        margins.append(("w", 6, 15, abs(m) if rng.random() < p_right else -abs(m)))
+    cal = calibration(margins)
+    assert cal["ece"] < 0.02 and all(abs(b["stated"] - b["observed"]) < 0.05 for b in cal["bins"])
+    over = calibration([("w", 6, 15, 10.0 * (1 if rng.random() < 0.6 else -1)) for _ in range(2000)])
+    assert over["ece"] > 0.3  # says ~100% sure, right 60% of the time

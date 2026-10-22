@@ -164,4 +164,8 @@ KCL batch 3 excluded (`checkpoints/enc_multi_exclfinal.pt`, see open checks).
 
 ## Changes
 
-_None yet._
+- 2026-10-22, before any model output on 001872 exists: added secondary measures (not the headline, not for
+  success): accuracy vs coverage (pairs ranked by |score difference|, most confident 100/90/70/50/30%) and
+  calibration of methods B-E's stated confidence (bins 0.5-0.6 ... 0.9-1.0, ECE). Defined in
+  `docs/experiments.md` (2026-10-22). Reason: the web app should say when it is unsure; this measures whether
+  its confidence can be trusted.
