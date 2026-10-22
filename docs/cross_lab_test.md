@@ -1,8 +1,8 @@
 # Cross-lab age test on DANDI:001872 (rules)
 
-**Status: DRAFT 2026-10-06, needs the team's agreement (`docs/TASKS.md` task 14). No model has been
-run on 001872.** Once agreed, these rules are frozen: any later change is written below under
-"Changes" with its date and reason, and is made before any model output on 001872 exists.
+**Status: FROZEN 2026-10-22. Decisions D1-D5 made by Guri (project lead), all as recommended; see
+"Decisions" below. No model has been run on 001872.** Any later change is written below under "Changes"
+with its date and reason, and is made before any model output on 001872 exists.
 
 ## Why this test
 
@@ -122,23 +122,23 @@ KCL batch 3 excluded (`checkpoints/enc_multi_exclfinal.pt`, see open checks).
 4. Everything goes into `docs/experiments.md` (Final test section) as it comes out, every method
    included.
 
-## Decisions for the team (my recommendation first)
+## Decisions (made 2026-10-22 by Guri: all recommendations accepted)
 
-- **D1. Spike threshold.** (a) Re-stream 001872 with the 6x threshold before the test, the same as
+- **D1. Spike threshold: (a) chosen.** (a) Re-stream 001872 with the 6x threshold before the test, the same as
   KCL (recommended: about 18 h unattended on any machine, no work for us, removes a known
   mismatch); (b) keep 5x and list it as a limitation. The re-detection is in `data/processed/spikes_k6/` (first file: half the
   spikes of the 5x version); the script reads it by default (`--spikes-root`) and records the threshold
   in the scores file.
-- **D2. Making 001872 KCL-shaped** (rule 2). (a) KCL's 4 x 4, 350 um grid at 20 random places
+- **D2. Making 001872 KCL-shaped: (a) chosen** (rule 2). (a) KCL's 4 x 4, 350 um grid at 20 random places
   (recommended, `--layout grid`: the same geometry the models were trained on); (b) 16 electrodes
   spread over the whole recorded area by farthest-point sampling (`--layout spread`; ~700 um
   apart, twice KCL's spacing, which changes synchrony and burst measures); (c) all electrodes
   with features rescaled to "per 16 electrodes" (changes the feature definitions). I first
   proposed (b) and switched to (a) after measuring the electrode geometry (positions only).
-- **D3. Silent organoids** (rule 1). Recommended: keep all 24 in the headline.
-- **D4. Ensemble of seeds** for the networks' headline (rule 6). Recommended: yes, one
-  prediction per recording, like the other methods.
-- **D5. Post-peak measure** (rule 4). 52/75 is unclear: activity at 75 is below 57 but maybe not
+- **D3. Silent organoids: keep all 24 in the headline (chosen)** (rule 1).
+- **D4. Ensemble of seeds: yes (chosen)** for the headline of C, D and E (rule 6): one prediction per
+  recording, like the other methods; each seed also reported.
+- **D5. Post-peak measure: the three pairs from day 57 on (chosen)** (rule 4). 52/75 is unclear: activity at 75 is below 57 but maybe not
   below 52. Recommended: post-peak = only the three pairs that start at or after day 57
   (57/71, 57/75, 71/75; 72 pairs), decided now before checking 52 vs 75.
 
@@ -163,6 +163,11 @@ KCL batch 3 excluded (`checkpoints/enc_multi_exclfinal.pt`, see open checks).
   it with the per-fold encoders' settings, excluding only batch 3.
 
 ## Changes
+
+- 2026-10-22: rules frozen; D1-D5 decided as recommended (Guri). Final-test plan (also for KCL batch 3): every
+  method in rule 6 is tested once; variant 19 (E) is reported as the main model, chosen on development data
+  (`docs/eval_report.md`). The final tests use the same training as on development data (no encoder cache),
+  so they score exactly the configurations that were evaluated.
 
 - 2026-10-22, before any model output on 001872 exists: added secondary measures (not the headline, not for
   success): accuracy vs coverage (pairs ranked by |score difference|, most confident 100/90/70/50/30%) and
