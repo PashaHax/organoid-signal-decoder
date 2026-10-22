@@ -42,6 +42,7 @@ from sklearn.linear_model import LogisticRegression
 from torch import nn
 
 from src.data.kcl import FEATURES, batch_folds, select_wells
+from src.training.embed_cache import build_cache, cached_windows, grid_picks
 from src.training.finetune_kcl import FEATURE_LR_SCALE, WellData, WholeWellClassifier, load_well_data, stack
 from src.training.pretrain import load_encoder
 from src.training.train import get_device
@@ -125,7 +126,8 @@ def make_scorer(ckpt: Path, n_features: int, device) -> PairScorer:
     return PairScorer(encoder, n_features).to(device)
 
 
-def train_scorer(data, train_pairs, ckpt: Path, use_features: bool, args, device) -> PairScorer:
+def train_scorer(data, train_pairs, ckpt: Path, use_features: bool, args, device, cache=None) -> PairScorer:
+    """cache (embed_cache.build_cache, same encoder as ckpt): sample cached windows instead of running the frozen encoder."""
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     model = make_scorer(ckpt, len(FEATURES) if use_features else 0, device)
@@ -146,9 +148,12 @@ def train_scorer(data, train_pairs, ckpt: Path, use_features: bool, args, device
         chosen = [train_pairs[k] for k in rng.integers(0, len(train_pairs), args.pairs_per_batch)]
         order = [(a, b) if rng.random() < 0.5 else (b, a) for a, b in chosen]  # random order; label = second is older
         recs = [i for p in order for i in p]
-        items = [(data[i], int(rng.integers(0, data[i].counts.shape[1] - args.n_bins + 1))) for i in recs for _ in range(K)]
-        t = stack(items, args.n_bins, device)
-        z = model.well.embed_windows(t).reshape(len(recs), K, -1)
+        if cache is None:
+            items = [(data[i], int(rng.integers(0, data[i].counts.shape[1] - args.n_bins + 1))) for i in recs for _ in range(K)]
+            z = model.well.embed_windows(stack(items, args.n_bins, device)).reshape(len(recs), K, -1)
+        else:
+            picks = [(i, int(rng.integers(0, len(cache[i])))) for i in recs for _ in range(K)]
+            z = cached_windows(model.well.encoder, cache, picks, device).reshape(len(recs), K, -1)
         feats = torch.as_tensor(np.stack([data[i].feats for i in recs]), dtype=torch.float32, device=device) if use_features else None
         s = model(z, feats).reshape(-1, 2)
         y = torch.tensor([float(data[b].well.dpd > data[a].well.dpd) for a, b in order], device=device)
@@ -167,17 +172,20 @@ def train_scorer(data, train_pairs, ckpt: Path, use_features: bool, args, device
 
 @torch.no_grad()
 def score_recordings(model: PairScorer, data, idx, n_bins: int, device, batch_size: int = 64,
-                     max_windows: int | None = None) -> dict[int, float]:
-    """Maturity score per recording from all of its non-overlapping windows."""
+                     max_windows: int | None = None, cache=None) -> dict[int, float]:
+    """Maturity score per recording from all of its non-overlapping windows (from the cache if given)."""
     model.eval()
     out = {}
     for i in idx:
         d = data[i]
-        starts = list(range(0, d.counts.shape[1] - n_bins + 1, n_bins))
-        if max_windows and len(starts) > max_windows:
-            starts = [starts[j] for j in np.linspace(0, len(starts) - 1, max_windows).round().astype(int)]
-        z = torch.cat([model.well.embed_windows(stack([(d, s) for s in starts[j : j + batch_size]], n_bins, device))
-                       for j in range(0, len(starts), batch_size)])
+        if cache is not None:
+            z = cached_windows(model.well.encoder, cache, grid_picks(cache, i, max_windows), device)
+        else:
+            starts = list(range(0, d.counts.shape[1] - n_bins + 1, n_bins))
+            if max_windows and len(starts) > max_windows:
+                starts = [starts[j] for j in np.linspace(0, len(starts) - 1, max_windows).round().astype(int)]
+            z = torch.cat([model.well.embed_windows(stack([(d, s) for s in starts[j : j + batch_size]], n_bins, device))
+                           for j in range(0, len(starts), batch_size)])
         feats = torch.as_tensor(d.feats, dtype=torch.float32, device=device)[None] if model.feat is not None else None
         out[i] = float(model(z[None], feats)[0])
     model.train()
@@ -257,6 +265,8 @@ def main() -> None:
     p.add_argument("--report-train", action="store_true",
                    help="Also score the training recordings and report training pair accuracy (over/underfitting)")
     p.add_argument("--save-models", type=Path, default=None, help="Save each trained network here (per method, seed, fold)")
+    p.add_argument("--cache", action="store_true",
+                   help="Compute the frozen encoder's output once per window (1 s grid) and train from that: minutes -> seconds")
     p.add_argument("--results-dir", type=Path, default=RESULTS)
     p.add_argument("--final-test", action="store_true",
                    help="Train on batches 1-2, test on reserved batch 3. Use once, for the final report.")
@@ -281,6 +291,16 @@ def main() -> None:
     print(f"{len(data)} recordings, {len({d.well.subject for d in data})} wells, batches {sorted(set(batch))}, device {device}"
           + (f", training on {frac:.0%} of the training wells" if frac < 1 else ""))
     args.results_dir.mkdir(parents=True, exist_ok=True)
+    caches: dict = {}
+
+    def cache_for(path: str):
+        if args.cache and path not in caches:
+            t0 = time.time()
+            encoder, _ = load_encoder(Path(path), device)
+            caches[path] = build_cache(encoder, data, range(len(data)), args.n_bins, device)
+            print(f"  cached {sum(len(c) for c in caches[path].values())} windows for {Path(path).name} "
+                  f"({time.time() - t0:.0f} s)", flush=True)
+        return caches.get(path)
 
     for method in args.methods:
         for seed in (args.seeds if method in ("net", "net_features", "age_model") else [0]):  # logreg is deterministic
@@ -302,13 +322,14 @@ def main() -> None:
                     else:
                         key = "final" if args.final_test else fold.split()[-1]
                         print(f"  {method} seed {seed}, test {fold}: {len(train_pairs)} training pairs", flush=True)
+                        cache = cache_for(args.ckpt.format(batch=key))
                         model = train_scorer(data, train_pairs, Path(args.ckpt.format(batch=key)), method == "net_features",
-                                             args, device)
+                                             args, device, cache=cache)
                         scores.update(score_recordings(model, data, test_idx, args.n_bins, device,
-                                                       max_windows=args.max_eval_windows))
+                                                       max_windows=args.max_eval_windows, cache=cache))
                         if args.report_train:
                             train_scores = score_recordings(model, data, train_idx, args.n_bins, device,
-                                                            max_windows=args.max_eval_windows)
+                                                            max_windows=args.max_eval_windows, cache=cache)
                         if args.save_models:
                             args.save_models.mkdir(parents=True, exist_ok=True)
                             torch.save({"state_dict": model.state_dict(), "method": method, "seed": seed, "fold": fold,
@@ -320,12 +341,13 @@ def main() -> None:
                 test_pairs = [pr for pr in well_pairs(data, test_all) if pr[0] in scores and pr[1] in scores]
                 m = pair_metrics(data, test_pairs, scores)
                 src = Path(args.age_results).stem.replace("_seed{seed}", "") if args.age_results else ""
-                name = METHOD_NAMES[method].format(enc=enc, src=src) + (f" [{frac:.0%} of training wells]" if frac < 1 else "")
+                name = (METHOD_NAMES[method].format(enc=enc, src=src) + (f" [{frac:.0%} of training wells]" if frac < 1 else "")
+                        + (" [cached windows]" if args.cache and method.startswith("net") else ""))
                 res = {"task": "age_pairs", "method": name, "split": split, "seed": seed, **m,
                        "train_fraction": frac, "subset_rep": rep,
                        "train_pair_accuracy": float(np.mean(train_acc)) if train_acc else None,
                        "per_recording": per_recording(data, scores), "args": {k: str(v) for k, v in vars(args).items()}}
-                tag = f"_frac{frac:g}_rep{rep}" if frac < 1 else ""
+                tag = (f"_frac{frac:g}_rep{rep}" if frac < 1 else "") + ("_cached" if args.cache and method.startswith("net") else "")
                 out = args.results_dir / f"pairs_{method}{'_' + enc if method.startswith('net') else ''}{tag}_{split}_seed{seed}.json"
                 out.write_text(json.dumps(res, indent=1))
                 tr = f" | training pairs {res['train_pair_accuracy']:.3f}" if train_acc else ""
