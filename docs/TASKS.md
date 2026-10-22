@@ -39,6 +39,8 @@ For each paper, answer:
 
 ## 2. Glossary
 
+**Status:** done by Sheikh (2026-10-13, merged 2026-10-22): `docs/glossary.md`, 35 terms, checked against the code. Next: add pair accuracy, silent recording, confidence/calibration, coverage.
+
 **Time:** 2-3 hours · **Coding:** none
 
 Write a plain-English glossary for someone who has never seen neuroscience data. Aim for 20-25 terms, 1-3 sentences each.
@@ -53,6 +55,8 @@ Added 2026-10-03 (these now come up in our results): days post dissociation, bat
 ---
 
 ## 3. API guide and manual test
+
+**Status:** done by Sheikh (2026-10-13, merged 2026-10-22): `docs/api.md`, with a real manual test on Windows.
 
 **Time:** 2-4 hours · **Coding:** minimal
 
@@ -74,6 +78,8 @@ Write the guide with:
 ---
 
 ## 4. Automatic tests on GitHub (CI)
+
+**Status:** done by Sheikh (2026-10-19, merged 2026-10-22): `.github/workflows/tests.yml` runs pytest on every push; badge in the README.
 
 **Time:** 1-3 hours · **Coding:** a little YAML
 
@@ -111,6 +117,8 @@ The API already allows requests from `http://localhost:5173` (the Vite dev serve
 ---
 
 ## 6. Extra unit tests for preprocessing helpers
+
+**Status:** done by Sheikh (2026-10-19, merged 2026-10-22): `tests/test_preprocessing.py`, 14 tests.
 
 **Time:** 2-3 hours · **Coding:** Python
 
