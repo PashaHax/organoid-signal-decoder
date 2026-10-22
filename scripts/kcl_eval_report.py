@@ -46,6 +46,7 @@ LENGTHS_S = (30, 60, 150, 300)
 FRACTIONS = (0.125, 0.25, 0.5, 1.0)
 N_REPS = 10
 WINDOW_S = 5.0
+SPLIT = "dev"  # --split final: the breakdown, ensemble and confidence sections on the final-test results
 
 
 def truncate(rec: SpikeRecording, t: float) -> SpikeRecording:
@@ -131,7 +132,7 @@ def section_curve(data) -> dict:
             train_acc.append(np.mean(tr))
         out["logreg"][frac] = {"test": float(np.mean(test_acc)), "test_sd": float(np.std(test_acc)),
                                "train": float(np.mean(train_acc)), "wells_per_fold": float(np.mean(n_wells)), "reps": len(test_acc)}
-    for f in sorted(ANALYSIS.glob("pairs_net_*_frac*_dev_seed*.json")) + sorted(RESULTS.glob("pairs_net_enc*_dev_seed*.json")):
+    for f in sorted(ANALYSIS.glob("pairs_net_*_frac*_dev_seed*.json")) + sorted(RESULTS.glob(f"pairs_net_enc*_{SPLIT}_seed*.json")):
         r = json.loads(f.read_text())
         out["net"].setdefault(r.get("train_fraction", 1.0), []).append((r["pair_accuracy"], r.get("train_pair_accuracy")))
     print("\n## Data efficiency: pair accuracy vs share of training wells (unseen batch)\n")
@@ -168,10 +169,10 @@ def pair_rows(per_rec: list[dict]) -> list[dict]:
 
 def section_breakdown() -> dict:
     runs = defaultdict(list)
-    for f in sorted(RESULTS.glob("pairs_*_dev_seed*.json")):
+    for f in sorted(RESULTS.glob(f"pairs_*_{SPLIT}_seed*.json")):
         r = json.loads(f.read_text())
         if "per_recording" in r and r.get("train_fraction", 1.0) == 1.0:
-            key = f.name.split("_dev_")[0].replace("pairs_", "")
+            key = f.name.split(f"_{SPLIT}_")[0].replace("pairs_", "")
             runs[key].append(r)
     out = {}
     print("\n## Where the paired models fail (unseen batch; mean over seeds)")
@@ -253,9 +254,9 @@ def section_length(wells, recs, data, models_dir: Path) -> dict:
 
 def section_ensemble() -> dict:
     from src.training.pairs_ensemble import accuracy, pair_outcomes, variant20, well_bootstrap_diff
-    lr = json.loads((RESULTS / "pairs_logreg_dev_seed0.json").read_text())["per_recording"]
+    lr = json.loads((RESULTS / f"pairs_logreg_{SPLIT}_seed0.json").read_text())["per_recording"]
     nets = {json.loads(f.read_text())["seed"]: json.loads(f.read_text())["per_recording"]
-            for f in RESULTS.glob("pairs_net_enc*_dev_seed*.json")}
+            for f in RESULTS.glob(f"pairs_net_enc*_{SPLIT}_seed*.json")}
     if sorted(nets) != [0, 1, 2]:
         print(f"\n## Variant 20: needs variant 18 seeds 0, 1, 2 (have {sorted(nets)})")
         return {}
@@ -277,10 +278,10 @@ def section_confidence() -> dict:
     from src.training.pairs_ensemble import (COVERAGES, as_scores, calibration, coverage_accuracy, pair_margins,
                                              variant20)
     runs = defaultdict(list)
-    for f in sorted(RESULTS.glob("pairs_*_dev_seed*.json")):
+    for f in sorted(RESULTS.glob(f"pairs_*_{SPLIT}_seed*.json")):
         r = json.loads(f.read_text())
         if "per_recording" in r and r.get("train_fraction", 1.0) == 1.0:
-            runs[f.name.split("_dev_")[0].replace("pairs_", "")].append(r)
+            runs[f.name.split(f"_{SPLIT}_")[0].replace("pairs_", "")].append(r)
     names = {"logreg": "logistic regression", "net_enc_multi_exclfold": "variant 18",
              "net_features_enc_multi_exclfold": "variant 19"}
     out = {}
@@ -380,7 +381,15 @@ def main() -> None:
                    default=["age", "curve", "breakdown", "ensemble", "length", "throughput"])
     p.add_argument("--models", type=Path, default=Path("checkpoints/pairs"), help="Saved networks (pairs_kcl --save-models)")
     p.add_argument("--ckpt", type=Path, default=Path("checkpoints/enc_multi_excl1.pt"), help="Encoder for the throughput test")
+    p.add_argument("--split", choices=["dev", "final"], default="dev",
+                   help="final: breakdown, ensemble and confidence from the final-test results (needs pairs_kcl --final-test)")
     args = p.parse_args()
+    global SPLIT, OUT
+    SPLIT = args.split
+    if SPLIT == "final":
+        if set(args.sections) - {"breakdown", "ensemble", "confidence"}:
+            p.error("--split final works with the breakdown, ensemble and confidence sections only")
+        OUT = OUT.with_name("eval_report_final.json")
     report = json.loads(OUT.read_text()) if OUT.exists() else {}
     light = load_light() if {"age", "curve", "length"} & set(args.sections) else None
     for s in args.sections:

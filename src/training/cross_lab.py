@@ -244,7 +244,7 @@ def step_score(args) -> None:
                          "docs/cross_lab_test.md (Changes) and move the old file aside first.")
     device = get_device()
     scorers, whole = train_scorers(args, device)
-    recordings = longitudinal_paths(spikes_root=args.spikes_root)
+    recordings = longitudinal_paths(args.manifest, spikes_root=args.spikes_root)
     thresholds = detection_thresholds(recordings)
     print(f"001872 files from {args.spikes_root}, detected at {sorted(map(str, thresholds))} noise SDs")
     print(f"001872: {len(recordings)} recordings of {len({r[1] for r in recordings})} organoids (ages not read)")
@@ -325,7 +325,7 @@ def step_evaluate(args) -> None:
     s = json.loads(args.out.read_text())
     scored = s["recordings"]
     methods = [m for m in next(iter(scored.values()))["scores"]]
-    res = evaluate(scored, ages_from_manifest(), methods)
+    res = evaluate(scored, ages_from_manifest(args.manifest), methods)
     RESULTS.write_text(json.dumps({"scores_file": str(args.out), "scores_commit": git_commit(), "results": res}, indent=1))
     print(f"{'method':32} {'pairs':>5} {'accuracy (95% CI)':>22} {'post-peak':>10} {'active':>8} {'vs logreg (95% CI)':>24}")
     for m in sorted(res, key=lambda m: ("_seed" in m, -res[m]["pair_accuracy"])):
@@ -343,6 +343,8 @@ def main() -> None:
     g.add_argument("--evaluate", action="store_true", help="Step 2: read ages, compute the measures (scores must be committed)")
     p.add_argument("--ckpt", default="checkpoints/enc_multi_exclfinal.pt",
                    help="Encoder pretrained without KCL batch 3 only (the final-test encoder)")
+    p.add_argument("--manifest", type=Path, default=MANIFEST,
+                   help="Spike-cache manifest listing the 001872 recordings (e.g. the bundle's manifest_001872.csv)")
     p.add_argument("--spikes-root", type=Path, default=SPIKES_6SD,
                    help="001872 spike cache: 6 SD re-detection (default, rules D1a) or data/processed/spikes (5 SD, D1b)")
     p.add_argument("--layout", choices=["grid", "spread"], default="grid",
