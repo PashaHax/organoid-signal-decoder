@@ -1,0 +1,16 @@
+# Report figures (final tests)
+
+Made by `python docs/figures/make_figures.py` (from the repo root) from the saved results in
+`data/processed/kcl/results/` (local; also in `final_results.zip`) and `docs/cross_lab_results.json`.
+Nothing is refitted. Numbers and rules: `docs/experiments.md` (2026-10-22 notes) and `docs/cross_lab_test.md`.
+
+| File | What it shows | Suggested caption |
+|---|---|---|
+| `pairs_overview.png` | Pair accuracy ("which of two recordings is older?") for logistic regression and variants 18 and 19, on development data, KCL batch 3 and DANDI:001872 | The network + features model is best within KCL, including on a batch it never saw (0.690 vs 0.636), but no method orders another lab's organoids better than chance. |
+| `batch3_vs_bar.png` | KCL batch 3: each seed's gain over logistic regression, 95% interval from resampling wells | Variant 19 beats the logistic-regression bar in all three seeds (+0.044 to +0.069); variant 18 in one of three; the ensemble ties. |
+| `cross_lab_001872.png` | DANDI:001872: pair accuracy with 95% interval, plus post-peak pairs (days 57-75) | Nothing learned on KCL transfers to another lab. Where activity falls with age (post-peak), the "more spikes = older" rule reverses (0.306), and the learned models mostly reverse with it. |
+| `age_dev_vs_final.png` | Single-recording age, exact-day balanced accuracy: development vs KCL batch 3 | Exact day stays near 0.4 for every method; on batch 3 the networks don't beat the best baselines (random forest, 0.428-0.442). |
+| `confidence_batch3.png` | KCL batch 3: accuracy on the most confident share of pairs, and calibration gap (ECE) | Confident answers are more reliable for every method; variant 19 is best calibrated (ECE 0.070 vs 0.116 for logistic regression), though less than on development data. |
+
+Colors follow the method in every figure: variant 19 blue, variant 18 orange, the ensemble aqua, the whole-well
+age model yellow, logistic regression and other references in neutral gray.
