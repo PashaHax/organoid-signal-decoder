@@ -6,7 +6,7 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 
 1. Put your name next to the task in the group chat so two people don't take the same one.
 2. Make a branch: `git checkout -b yourname/task-name`
-3. Only touch the files listed under **Files** for your task. Don't edit `src/data/`, `src/models/` or `src/training/`; that code is changing a lot right now.
+3. Only touch the files listed under **Files** for your task. Don't edit `src/`, `scripts/` or `tests/`: Guri's two machines (the Mac and the GPU laptop) are changing that code. The team tasks only touch `docs/` and `frontend/`.
 4. Run `pytest` before pushing. It should still pass.
 5. Push your branch and open a pull request on GitHub. Don't push straight to `main`.
 
@@ -15,6 +15,8 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 ## 1. Literature notes
 
 **Time:** 4-7 hours (two people can split the list) · **Coding:** none
+
+**Status (2026-10-23):** claimed by Lyabou; nothing pushed yet. The report's introduction (task 19) builds on it, so it's now the most urgent open task.
 
 Read the papers behind our datasets and write a one-page summary of each, so the team (and the final report) has the background in one place.
 
@@ -101,6 +103,8 @@ Set up GitHub Actions so `pytest` runs automatically on every push and pull requ
 
 **Time:** 4-8 hours · **Coding:** React
 
+**Status (2026-10-23):** open. The API it talks to is documented in `docs/api.md` (task 3). Later screens (comparing two recordings, the "doesn't look like our training data" warning) are designed in task 22; Guri adds the matching API endpoints, so this task stays inside `frontend/`.
+
 Create the first version of the web app in `frontend/`. It doesn't need to look good yet; it just needs to talk to the API.
 
 1. Create a Vite + React app inside `frontend/` (`npm create vite@latest`)
@@ -139,6 +143,8 @@ Functions in `src/data/preprocessing.py`:
 
 **Time:** 2-3 hours · **Coding:** run one command
 
+**Status (2026-10-23):** open, and more useful than before: DANDI:001872 has now been used as the final cross-lab test, so any follow-up (e.g. "does a model fine-tuned on a few of another lab's labelled recordings work there?") needs a fresh dataset from this list.
+
 Look into public datasets we haven't checked yet and record what's in them. This helps decide what to use for pretraining and, most of all, for a **second cross-lab age test**.
 
 Datasets (updated 2026-10-03: 001872 is now fully converted, and 001374 / 001850 were already checked, see `data/datasets.md`):
@@ -158,6 +164,133 @@ For each one, fill in:
 
 **Files:** `docs/dataset_scouting.md` (not `data/datasets.md`)
 **Done when:** all three datasets have a completed entry.
+
+---
+
+# New team tasks (added 2026-10-23)
+
+The final tests are done: KCL batch 3 and DANDI:001872, each run once. The results are in `docs/experiments.md` (notes from 2026-10-22) and five figures are in `docs/figures/`. What's left for the team is turning the results into the report, the presentation and the web app.
+
+These tasks only touch `docs/` and `frontend/`. **Every number you write must come from `docs/experiments.md` or `docs/figures/`**, not from memory or a chat message.
+
+---
+
+## 16. Glossary update
+
+**Time:** 1-2 hours · **Coding:** none
+
+Add the terms our results now use: pair accuracy, within-well pair, silent recording, final test / reserved batch, cross-lab test, bootstrap and 95% interval, "beats the bar", encoder (pretrained, frozen, fine-tuned), ensemble, confidence, coverage, calibration and ECE, out-of-distribution warning. Keep the alphabetical order and 1-3 sentences per term.
+
+**Files:** `docs/glossary.md`
+**Done when:** every term above is in, and each one matches how `docs/experiments.md` uses it.
+
+---
+
+## 17. Model card
+
+**Time:** 3-5 hours · **Coding:** none
+
+A model card is the standard one-page summary of what a model is for, what it was trained on, how well it works and where it fails. Ours covers the main model: variant 19, which takes two recordings of the same culture and says which is older (whole-well encoder plus the 9 activity features).
+
+Sections:
+- **Intended use:** research only; given two recordings of the same culture, which one is older
+- **Not intended for:** clinical use; single recordings; other labs' recordings without checking first
+- **Training data:** KCL batches 1-2; pretraining on DANDI:001603, Mossink et al. 2021 and KCL
+- **Evaluation:** development, KCL batch 3 and DANDI:001872, with the numbers and 95% intervals
+- **Limitations:** doesn't transfer to another lab; silent recordings; the KOLF line is near chance on batch 3; its confidence is less reliable on new data
+- **How to cite the datasets** (from task 18)
+
+**Read first:** `docs/experiments.md` (2026-10-22 notes), `docs/cross_lab_test.md`, `docs/figures/README.md`
+**Files:** `docs/model_card.md`
+**Done when:** every section is filled in, every number names its source (file and the date of the note), and Guri has reviewed it.
+
+---
+
+## 18. Dataset licenses and citations
+
+**Time:** 2-3 hours · **Coding:** none
+
+The report has to cite every dataset correctly, and the CC-BY ones require attribution. For KCL (all 4 figshare parts), DANDI:001603, DANDI:001336, DANDI:001872 and Mossink et al. 2021, record:
+- the full citation with DOI, plus the paper if there is one
+- the license (CC0, CC-BY 4.0, ...) and what it asks of us
+- the version we used (`data/datasets.md` lists them)
+- what we used the dataset for
+
+**Files:** `docs/data_sources.md`
+**Done when:** all five datasets have an entry and every citation link works.
+
+---
+
+## 19. Report draft: introduction and background
+
+**Time:** 4-6 hours · **Coding:** none
+
+Two to three pages: what brain organoids and multi-electrode arrays are, why researchers want to measure how mature an organoid is, why a model that only works in one lab isn't enough, and what our project set out to do. Cite the papers from task 1. If task 1 isn't finished yet, start from `README.md` and `data/datasets.md` and leave placeholders for the citations.
+
+**Files:** `docs/report/1_introduction.md`
+**Done when:** a complete draft that someone outside the team could follow, with references.
+
+---
+
+## 20. Report draft: data and methods
+
+**Time:** 6-8 hours · **Coding:** none (reading the code is fine; don't change it)
+
+Describe in plain words:
+- the datasets (a table)
+- how a raw recording becomes spike trains (`README.md` "Approach", and the docstrings at the top of the files in `src/data/`)
+- the 9 activity features
+- the models: the logistic regression baseline, the window encoder, the whole-well model, the paired model, and pretraining
+- the evaluation design: leave-one-batch-out, KCL batch 3 kept back and used once, the cross-lab rules fixed before running, every experiment written down before it ran
+
+Include one diagram of the pipeline (a mermaid block renders on GitHub).
+
+**Read first:** `README.md`, `docs/experiments.md` (the first notes and 2026-10-06), `docs/cross_lab_test.md`
+**Files:** `docs/report/2_data_methods.md`
+**Done when:** a complete draft, and Guri has checked the model descriptions.
+
+---
+
+## 21. Final presentation draft
+
+**Time:** 4-6 hours · **Coding:** none
+
+Ten to twelve slides that tell the story: the problem; the data; the first models and why they failed (5-second windows were mostly silence); the whole-well and paired models; the results (development, then KCL batch 3, then the other lab); what it means; the web app. Use the five figures in `docs/figures/` as they are. Google Slides or PowerPoint is fine; the outline goes in the repo.
+
+**Files:** `docs/presentation_outline.md` (slide-by-slide outline, plus a link to the slides)
+**Done when:** the outline and the slides exist, and the team has done one run-through.
+
+---
+
+## 22. Web app screens (design only)
+
+**Time:** 3-5 hours · **Coding:** none
+
+Sketch each screen (a photo of paper sketches, Figma, or a text wireframe) and write its exact on-screen wording:
+1. Upload one recording and see its activity metrics
+2. Upload two recordings of the same culture and see which one is older, and how sure the model is
+3. A warning when a recording doesn't look like the data the model was trained on. We know the model fails on another lab's organoids, so the app has to say so.
+4. The "research use only" notice
+
+The wording matters as much as the layout: plain language about what the model can and can't do.
+
+**Files:** `docs/design/web_app.md` (images in `docs/design/`)
+**Done when:** all four screens have a sketch and final wording. This feeds the frontend (task 5) and Guri's API work.
+
+---
+
+## 23. Independent reproduction check
+
+**Time:** 3-4 hours · **Coding:** run existing commands only
+
+Reproduce two development results on your own computer, so the report can say someone other than the author reproduced them:
+1. `python scripts/kcl_baseline.py` should give **0.429** exact day for logistic regression on our features
+2. `python -m src.training.pairs_kcl --methods logreg` should give pair accuracy **0.775**
+
+Ask Guri for the processed-data bundle (about 100 MB) and follow "Training on another machine" in `NOTES.md`. **Never use `--final-test`, and don't run anything on DANDI:001872.**
+
+**Files:** `docs/reproduction.md` (your computer, Python version, the exact commands, the numbers you got)
+**Done when:** both numbers are reproduced, or any difference is explained.
 
 ---
 
@@ -237,6 +370,8 @@ Age is ordered, but the current loss treats "day 15 called day 29" the same as "
 
 ## 12. Pretraining for long timescales
 
+**Status (2026-10-23):** not started; not planned before the final report (the final tests are done).
+
 Pretraining only predicts hidden spikes inside one window, but age shows up over minutes. Design a pretraining task for the whole-well model (e.g. two random sets of windows from the same recording should get similar embeddings). **Risk:** it may learn to recognise the plate or batch instead of age. Check that before trusting any gain: test whether the embeddings predict the plate.
 
 **Files:** `src/training/pretrain.py` (new option), tests. Discuss the design with Guri first.
@@ -262,7 +397,7 @@ Before anything is run on 001872, write down exactly how the test works, so it c
 
 ## 15. Paired model: which of two recordings of the same culture is older?
 
-**Status: plan written 2026-10-06 before any run; approved by Guri the same day. Code ready: `src/training/pairs_kcl.py` (tests in `tests/test_pairs_kcl.py`). Bar measured: 0.775 (see `docs/experiments.md`). Network runs (variants 18, 19): GPU laptop.** Why: `scripts/kcl_age_signal.py` shows the age signal is a change *within* a well over time, not a level that's comparable *between* wells (day 15 vs 22: AUC 0.58 between wells, 0.67 for pairs from the same well; see `docs/experiments.md`, 2026-10-06). KCL records every culture on every day, so we can train on that directly.
+**Status: done.** Development (2026-10-17): variant 19 (network + features) 0.779, variant 18 0.774, bar 0.775, a tie. **Final test, KCL batch 3 (2026-10-22): variant 19 0.690 vs 0.636, beats the bar in all 3 seeds**; DANDI:001872: nothing transfers. Write-up: `docs/experiments.md` (2026-10-22), figures: `docs/figures/`. (Plan written 2026-10-06 before any run, approved by Guri the same day.) Why: `scripts/kcl_age_signal.py` shows the age signal is a change *within* a well over time, not a level that's comparable *between* wells (day 15 vs 22: AUC 0.58 between wells, 0.67 for pairs from the same well; see `docs/experiments.md`, 2026-10-06). KCL records every culture on every day, so we can train on that directly.
 
 **Task.** For each well, every pair of its recordings from different days (up to 6 pairs per well) is labelled "which one is older". Train on one development batch, test on the other (batches 1-2 only, both folds). Each pair is scored in both orders, so "always say the second one" scores 0.5.
 
