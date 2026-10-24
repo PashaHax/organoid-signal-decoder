@@ -173,6 +173,7 @@ organoid-signal-decoder/
 ├── NOTES.md                   # current status, verified findings, commands
 ├── docs/TASKS.md              # open team tasks
 ├── tests/
+├── site/                      # project landing page (static HTML, open site/index.html in a browser)
 └── frontend/                  # React app (planned)
 ```
 
@@ -200,3 +201,8 @@ organoid-signal-decoder/
 ## Team
 
 NYIT senior project, 2026–2027.
+
+Contributors:
+- **Guri** (project lead): data pipeline, models, experiments, evaluation
+- **Sheikh** ([@sheikhmshadid](https://github.com/sheikhmshadid)): glossary, API guide, automatic tests on GitHub, preprocessing tests
+- **Ayloxity**: project landing page (`site/`)

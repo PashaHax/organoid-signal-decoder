@@ -106,8 +106,8 @@ footer::before{content:"";display:block;width:60px;height:5px;border-radius:999p
   <div class="wrap">
     <div>
       <span class="eyebrow">Neural organoid research</span>
-      <h1>Decode the <span>age</span> of a mini-brain from its electrical signals</h1>
-      <p class="lead">Organoid Signal Decoder reads spike recordings from electrode arrays and predicts how many days old each organoid is, turning raw neural activity into a measurable signal of development.</p>
+      <h1>Tell which recording is <span>older</span> from an organoid's electrical signals</h1>
+      <p class="lead">Organoid Signal Decoder reads spike recordings from electrode arrays. Given two recordings of the same culture, it says which one is older and how sure it is, turning raw neural activity into a measurable signal of development.</p>
       <div class="cta"><a class="btn" href="#how">Explore the pipeline</a><a class="btn ghost" href="#results">View benchmarks</a></div>
     </div>
     <div class="panel">
@@ -117,43 +117,42 @@ footer::before{content:"";display:block;width:60px;height:5px;border-radius:999p
         <path d="M0 110 L40 110 L50 60 L60 150 L70 110 L130 110 L140 30 L152 160 L164 110 L230 110 L238 80 L246 128 L254 110 L300 110 L312 20 L326 170 L338 110 L400 110" fill="none" stroke="#ff7a1a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         <circle cx="140" cy="30" r="5" fill="#ff7a1a"/><circle cx="312" cy="20" r="5" fill="#ff7a1a"/>
       </svg>
-      <div class="tag"><span>Recording · well A04</span><span>Predicted age: <strong>day 22</strong></span></div>
+      <div class="tag"><span>Example · two recordings of one well</span><span>Later one is older: <strong>82% sure</strong></span></div>
     </div>
   </div>
 </header>
 
 <div class="stats"><div class="wrap">
+  <div><b>0.690</b><span>pair accuracy on a batch never seen in training</span></div>
   <div><b>6–29</b><span>days of organoid age (KCL)</span></div>
-  <div><b>288</b><span>training wells per fold</span></div>
-  <div><b>~80 h</b><span>of pretraining recordings</span></div>
-  <div><b>3</b><span>seeds for every experiment</span></div>
+  <div><b>~100 h</b><span>of unlabeled recordings for pretraining</span></div>
+  <div><b>20</b><span>model setups tried, every one logged</span></div>
 </div></div>
 
 <section id="how" class="soft"><div class="wrap center">
   <span class="eyebrow">Pipeline</span>
-  <h2>From raw spikes to a predicted age</h2>
+  <h2>From raw spikes to "which one is older?"</h2>
   <p class="lead">Activity builds up over minutes, not seconds, so the decoder looks at the whole recording of a well.</p>
   <div class="grid" style="text-align:left">
     <div class="card"><div class="num">1</div><h3>Record</h3><p>Electrode arrays capture spike activity from each organoid well.</p></div>
     <div class="card"><div class="num">2</div><h3>Summarize</h3><p>A spike encoder condenses each 5-second window into a compact summary.</p></div>
     <div class="card"><div class="num">3</div><h3>Combine</h3><p>A whole-well model looks at all windows together, since bursts and synchrony appear over minutes.</p></div>
-    <div class="card"><div class="num">4</div><h3>Predict</h3><p>One prediction per well: the organoid’s age in days, tested on batches the model has never seen.</p></div>
+    <div class="card"><div class="num">4</div><h3>Compare</h3><p>Each recording gets a score; for two recordings of the same well, the higher score is the older one. Tested on batches the model has never seen.</p></div>
   </div>
 </div></section>
 
 <section id="results"><div class="wrap split">
   <div>
-    <span class="eyebrow">Benchmarks</span>
-    <h2>Simple activity features set a high bar</h2>
-    <p class="lead">Exact-day accuracy on held-out wells. Random guessing scores 0.25. The 9-feature baseline is the number our network has to beat.</p>
-    <div class="note"><strong style="color:var(--orange)">Why networks lose today:</strong> they see only 5-second windows, and 45–77% of those contain no spikes. The useful signal shows up over minutes.</div>
+    <span class="eyebrow">Final results</span>
+    <h2>Best on an unseen batch, but not in another lab</h2>
+    <p class="lead">Final test on KCL batch 3, which no model saw during development and which was scored once: which of two recordings of the same well is older? Random guessing scores 0.5. Our main model beats the activity-feature baseline in all three training runs.</p>
+    <div class="note"><strong style="color:var(--orange)">Another lab is a different story:</strong> on organoids from a different lab (DANDI:001872, days 52–75), no method reliably does better than chance (main methods 0.39–0.47). Activity there falls after day 57, so "more spikes = older" reverses. We report it as a finding.</div>
   </div>
   <div class="panel">
-    <div class="row"><div class="lab"><span>Baseline (9 activity features)</span><span>0.429</span></div><div class="track"><div class="fill top" style="width:85.8%"></div></div></div>
-    <div class="row"><div class="lab"><span>Spike encoder, from scratch</span><span>0.363</span></div><div class="track"><div class="fill" style="width:72.6%"></div></div></div>
-    <div class="row"><div class="lab"><span>Spike encoder, pretrained</span><span>0.336</span></div><div class="track"><div class="fill" style="width:67.2%"></div></div></div>
-    <div class="row"><div class="lab"><span>Standard CNN</span><span>0.317</span></div><div class="track"><div class="fill" style="width:63.4%"></div></div></div>
-    <div class="row" style="margin:0"><div class="lab"><span>Random guessing</span><span>0.250</span></div><div class="track"><div class="fill" style="width:50%"></div></div></div>
+    <div class="row"><div class="lab"><span>Network + 9 activity features (main model)</span><span>0.690</span></div><div class="track"><div class="fill top" style="width:69%"></div></div></div>
+    <div class="row"><div class="lab"><span>Network alone</span><span>0.666</span></div><div class="track"><div class="fill" style="width:66.6%"></div></div></div>
+    <div class="row"><div class="lab"><span>Baseline (logistic regression, 9 features)</span><span>0.636</span></div><div class="track"><div class="fill" style="width:63.6%"></div></div></div>
+    <div class="row" style="margin:0"><div class="lab"><span>Random guessing</span><span>0.500</span></div><div class="track"><div class="fill" style="width:50%"></div></div></div>
   </div>
 </div></section>
 
@@ -165,12 +164,12 @@ footer::before{content:"";display:block;width:60px;height:5px;border-radius:999p
     <li><span>Write the experiment down <strong>before</strong> running it, with what you expect.</span></li>
     <li><span>Log every run, including failures. Never delete a bad result.</span></li>
     <li><span>Use three seeds and compare against the baseline on the same wells.</span></li>
-    <li><span>Never touch the final test batch, and never pretrain on the cross-lab dataset.</span></li>
+    <li><span>Keep the final test batch untouched until the end and score it once; never train or pretrain on the cross-lab dataset.</span></li>
     <li><span>Count how many variants were tried and report it.</span></li>
   </ul>
 </div></section>
 
-<footer><div class="wrap">Organoid Signal Decoder · A student research project · Questions? Ask in the team chat.</div></footer>
+<footer><div class="wrap"><strong>Research use only.</strong> Not validated for clinical or diagnostic use.<br>Organoid Signal Decoder · NYIT senior project, 2026–2027 · Questions? Ask in the team chat.</div></footer>
 
 </body>
 </html>
