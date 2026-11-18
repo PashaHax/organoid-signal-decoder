@@ -97,6 +97,16 @@ def test_rejects_short_recording(tmp_path):
     assert r.status_code == 422 and r.json()["error"]["code"] == "recording_too_short"
 
 
+def test_stimulation_summary_for_recordings_with_pulses(tmp_path):
+    body = post(make_nwb(tmp_path / "stim.nwb")).json()
+    s = body["stimulation"]
+    assert s["n_pulses_scored"] == 2 and len(s["pulses"]) == 2
+    assert np.allclose([p["time_s"] for p in s["pulses"]], [4.0, 8.0], atol=1e-3)
+    assert 0 <= s["n_responded"] <= 2 and len(s["channels"]) == 4
+    assert "Poisson" in s["method"]
+    assert post(make_nwb(tmp_path / "nostim.nwb", with_stim=False)).json()["stimulation"] is None
+
+
 def test_warns_when_no_stim_series(tmp_path):
     r = post(make_nwb(tmp_path / "nostim.nwb", with_stim=False))
     assert r.status_code == 200

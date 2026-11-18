@@ -1,7 +1,8 @@
 """FastAPI service: upload an NWB recording, get back activity metrics.
 
 The API accepts exactly one format, NWB. See src/api/validation.py for the checks
-and the error codes returned when an upload is rejected.
+and the error codes returned when an upload is rejected. Recordings with stimulation
+pulses also get a response summary (src/analysis/stim_response.py).
 
 Run:
     uvicorn src.api.main:app --reload
@@ -19,9 +20,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from src.analysis.stim_response import (ALPHA, EVOKED_START_MS, EVOKED_STOP_MS, pulse_responses,
+                                        summarize_responses)
 from src.api.validation import CONVERSION_GUIDE, UploadRejected, check_extension, validate_nwb
 from src.data.nwb_loader import load_nwb_recording
 from src.data.preprocessing import artifact_mask, bandpass, detect_spikes, detect_stim_events
+from src.data.spike_format import RecordingMeta, SpikeRecording
 
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "2048"))
 MAX_ANALYZE_S = float(os.getenv("MAX_ANALYZE_S", "300"))  # analyze at most the first N seconds
@@ -49,6 +53,36 @@ class ChannelMetrics(BaseModel):
     n_spikes: int
 
 
+class PulseResult(BaseModel):
+    time_s: float
+    evoked_spikes: int
+    spontaneous_mean: float
+    p_value: float
+    responded: bool
+    latency_ms: float | None
+    channels_responding: list[int]
+
+
+class ChannelResponses(BaseModel):
+    channel: int
+    pulses_responded: int
+
+
+class StimulationSummary(BaseModel):
+    n_pulses_scored: int  # pulses whose evoked window fits in the analyzed part and holds no other pulse
+    n_responded: int
+    response_probability: float | None
+    evoked_spikes_mean: float | None
+    spontaneous_mean: float | None
+    latency_ms_median: float | None
+    channels: list[ChannelResponses]
+    pulses: list[PulseResult]
+    method: str = (f"Spikes {EVOKED_START_MS:.0f}-{EVOKED_STOP_MS:.0f} ms after each pulse (after the artifact blank) "
+                   f"vs matched spontaneous windows from the same recording; a pulse responded if "
+                   f"P(X >= count) < {ALPHA} under a Poisson model. Latency can't be shorter than the "
+                   f"{EVOKED_START_MS:.0f} ms blank.")
+
+
 class AnalyzeResponse(BaseModel):
     filename: str
     species: str | None
@@ -61,8 +95,33 @@ class AnalyzeResponse(BaseModel):
     mean_firing_rate_hz: float
     active_channels: int
     channels: list[ChannelMetrics]
+    stimulation: StimulationSummary | None = None
     warnings: list[str]
     notice: str = RESEARCH_NOTICE
+
+
+def stimulation_summary(spikes: list[np.ndarray], fs: float, duration_s: float, events: np.ndarray,
+                        channel_ids, name: str) -> StimulationSummary | None:
+    """Response to each detected pulse (src/analysis/stim_response.py); None without pulses or usable windows."""
+    if len(events) == 0:
+        return None
+    rec = SpikeRecording(spike_times=[np.asarray(sp, dtype=np.float64) / fs for sp in spikes], duration_s=duration_s,
+                         meta=RecordingMeta("upload", "upload", name), stim_times_s=np.asarray(events, dtype=np.float64))
+    pulses = pulse_responses(rec)
+    if not pulses:
+        return None
+    s = summarize_responses(rec, pulses)
+    ids = [int(c) for c in channel_ids]
+    return StimulationSummary(
+        n_pulses_scored=s["n_pulses_scored"], n_responded=s["n_responded"],
+        response_probability=s["response_probability"], evoked_spikes_mean=s["evoked_spikes_mean"],
+        spontaneous_mean=s["spontaneous_mean"], latency_ms_median=s["latency_ms_median"],
+        channels=[ChannelResponses(channel=c, pulses_responded=int(n)) for c, n in zip(ids, s["electrode_response_counts"])],
+        pulses=[PulseResult(time_s=round(p.time_s, 4), evoked_spikes=p.evoked_spikes,
+                            spontaneous_mean=round(p.spontaneous_mean, 3), p_value=p.p_value, responded=p.responded,
+                            latency_ms=round(p.latency_ms, 1) if p.latency_ms is not None else None,
+                            channels_responding=[ids[u] for u in p.electrodes_responding]) for p in pulses],
+    )
 
 
 @app.get("/health")
@@ -126,5 +185,6 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
         mean_firing_rate_hz=round(float(rates.mean()), 3) if len(rates) else 0.0,
         active_channels=int((rates >= 0.1).sum()),  # common MEA convention: >= 0.1 Hz counts as active
         channels=channels,
+        stimulation=stimulation_summary(spikes, rec.fs, dur, events, rec.channel_ids, file.filename or ""),
         warnings=warnings,
     )

@@ -107,6 +107,15 @@ The real upload returned HTTP 200 with this body (2026-10-12, default analysis l
   with times in seconds from the recording's start.
 - `warnings` explains limits such as a truncated analysis or a missing stimulus series.
   A warning can accompany a successful response.
+- `stimulation` (added 2026-11-18) is `null` when no pulses were found. Otherwise it says how
+  the organoid responded: spikes 50-500 ms after each pulse are compared with matched
+  spontaneous windows from the same recording, and a pulse counts as `responded` when that
+  many spikes would be very unlikely by chance (Poisson test, p < 0.01). It gives the share
+  of pulses with a response, mean evoked and spontaneous spike counts, the median latency to
+  the first spike (never below 50 ms, because the first 50 ms after a pulse are blanked for
+  the artifact), how many pulses each channel responded to, and one entry per pulse. The
+  `method` field states the rule in words. Details and the benchmark: `docs/experiments.md`
+  (2026-11-18, "detecting responses to stimulation").
 
 The default upload limit is 2048 MiB. Both limits can be changed with `MAX_UPLOAD_MB` and
 `MAX_ANALYZE_S`, set before starting the server. Increasing the analysis duration uses more
