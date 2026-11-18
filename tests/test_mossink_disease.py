@@ -70,6 +70,9 @@ def test_bootstrap_difference_resamples_lines():
     worse[:3] = 1  # one control line always wrong
     d, ci = line_bootstrap_diff(y, y, worse, lines, n_boot=200)
     assert d > 0 and ci[1] >= d >= ci[0] >= 0
+    one_line_each = np.array(["C"] * 6 + ["K"] * 6 + ["M"] * 6)  # as in the final test: no interval possible
+    d, ci = line_bootstrap_diff(y, y, worse, one_line_each, n_boot=200)
+    assert d > 0 and ci is None
 
 
 def test_network_learns_classes_that_differ_in_rate(tmp_path):

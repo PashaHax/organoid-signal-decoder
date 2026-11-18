@@ -209,18 +209,23 @@ def metrics(y: np.ndarray, proba: np.ndarray, lines: np.ndarray) -> dict:
             "confusion": [[int(((y == a) & (pred == b)).sum()) for b in range(len(CLASSES))] for a in range(len(CLASSES))]}
 
 
-def line_bootstrap_diff(y, pred_a, pred_b, lines, n_boot: int = N_BOOT, seed: int = 0) -> tuple[float, list[float]]:
-    """Balanced accuracy of a minus b on the same wells, 95% interval from resampling lines within each class."""
+def line_bootstrap_diff(y, pred_a, pred_b, lines, n_boot: int = N_BOOT, seed: int = 0) -> tuple[float, list[float] | None]:
+    """Balanced accuracy of a minus b on the same wells, 95% interval from resampling lines within each class.
+
+    The interval is None when a class has a single line (e.g. the final test: one line per class): resampling
+    can't vary it, so the interval would collapse to the point estimate and say nothing about uncertainty."""
     y, pred_a, pred_b, lines = map(np.asarray, (y, pred_a, pred_b, lines))
     by_class = defaultdict(list)
     for line in sorted(set(lines)):
         by_class[int(y[lines == line][0])].append(np.flatnonzero(lines == line))
+    point = balanced_accuracy_score(y, pred_a) - balanced_accuracy_score(y, pred_b)
+    if min(len(group) for group in by_class.values()) < 2:
+        return float(point), None
     rng = np.random.default_rng(seed)
     diffs = []
     for _ in range(n_boot):
         idx = np.concatenate([group[k] for group in by_class.values() for k in rng.integers(0, len(group), len(group))])
         diffs.append(balanced_accuracy_score(y[idx], pred_a[idx]) - balanced_accuracy_score(y[idx], pred_b[idx]))
-    point = balanced_accuracy_score(y, pred_a) - balanced_accuracy_score(y, pred_b)
     return float(point), [float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))]
 
 
@@ -256,6 +261,10 @@ def summarize(results_dir: Path, split: str) -> None:
             by = {w["session"]: int(np.argmax(w["proba"])) for w in r["per_well"]}
             pred = np.array([by[w["session"]] for w in bar["per_well"]])
             d, ci = line_bootstrap_diff(y, pred, pred_bar, lines)
+            if ci is None:
+                print(f"  {m:14} seed {r['seed']}: {d:+.3f} (no interval: only one line per class, so this can't "
+                      f"show the network beats the bar)")
+                continue
             print(f"  {m:14} seed {r['seed']}: {d:+.3f} [{ci[0]:+.3f}, {ci[1]:+.3f}] -> "
                   f"{'beats the bar' if ci[0] > 0 else 'does not beat the bar'}")
 
