@@ -51,8 +51,8 @@ Datasets, versions, split roles, and known quirks are tracked in [`data/datasets
 |---|---|---|
 | **KCL** (King's College London, [figshare](https://doi.org/10.18742/30394168), CC0) | Dissociated human cerebral organoids, 6 cell lines, 3 batches, Axion 24-well plates; 48 plates = 1152 well recordings, days 6-37 after dissociation | Primary labeled data. **Main task: developmental age** |
 | **DANDI:001603** | Human and mouse organoids, MaxWell HD-MEA, curated spike-sorted units | Self-supervised pretraining |
-| **DANDI:001336** | Human organoids, shell MEA, electrical stimulation | Development (BO2, BO14); SO1 strictly held out |
-| **Mossink et al. 2021** ([Mendeley Data](https://doi.org/10.17632/bvt5swtc5h.1), CC-BY) | Human iPSC-derived neurons (2D), 18 lines incl. Kleefstra and MELAS, 24-well MEA, spike trains | Self-supervised pretraining |
+| **DANDI:001336** | Human organoids, shell MEA, electrical stimulation | **Responses to stimulation:** BO2 and BO14 (all 14 stimulation sessions); SO1 held out (it turned out to have no stimulus channel) |
+| **Mossink et al. 2021** ([Mendeley Data](https://doi.org/10.17632/bvt5swtc5h.1), CC-BY) | Human iPSC-derived neurons (2D), 18 lines incl. Kleefstra and MELAS, 24-well MEA, spike trains | Self-supervised pretraining; **disease classification** (lines Control10, KS4, MELAS3 held out) |
 | **DANDI:001872** | Human organoids from a different lab, MaxTwo HD-MEA, ages 41-75 days | **Cross-lab age test**: never trained or pretrained on |
 
 Raw data is never committed. Each person downloads their own copy into `data/raw/` (gitignored). The converted spike data is small enough to copy between machines (see "Training on another machine" in `NOTES.md`).
@@ -68,6 +68,8 @@ Raw data is never committed. Each person downloads their own copy into `data/raw
 - **The age signal is within a well.** Given two recordings of the same well, which one is older? On an unseen batch, logistic regression on feature differences gets 0.775 and the network + features model 0.779 (development).
 - **Final test, KCL batch 3 (never used before, run once):** for "which is older", the **network + features model scores 0.690 vs 0.636** for logistic regression and beats it in all three seeds (95% intervals above 0). Batch 3 is harder than development for every method. For single-recording age the networks (0.405-0.413) don't beat the best baselines (random forest 0.428-0.442).
 - **Final test, another lab (DANDI:001872, run once, rules fixed in advance):** **nothing transfers.** No method, network or hand-made features, orders another lab's organoids (days 52-75) better than chance (best headline 0.465, 95% interval 0.37-0.57). There activity falls after day 57, so "more spikes = older" reverses (0.389), and the learned models mostly reverse with it. Full log: [`docs/experiments.md`](docs/experiments.md); rules: [`docs/cross_lab_test.md`](docs/cross_lab_test.md).
+- **Disease classification (Mossink et al. 2021, donor lines never seen in training):** activity separates patient lines from controls (final test on 3 reserved lines: control-vs-disease AUC 0.92 for logistic regression, 0.96 for the network), but not Kleefstra syndrome from MELAS, which the models swap. The three-class score is 0.63-0.64 in development and near chance on the final test (0.27 and 0.37, chance 0.33).
+- **Responses to stimulation (DANDI:001336):** the app now reports, for each pulse, whether it evoked a response, how many spikes, how fast and on which electrodes. Counting spikes is enough to detect evoked activity (ROC AUC 0.94-0.98 across organoids); the network adds nothing. The held-out organoid SO1 has no stimulus channel, so this part has no final test.
 
 ## Setup
 
@@ -133,6 +135,8 @@ python -m src.training.pretrain --datasets 001603 mossink2021 kcl --exclude-kcl-
 python scripts/run_kcl_experiments.py --variants well_frozen --ckpt "checkpoints/enc_multi_excl{batch}.pt"
 python scripts/kcl_window_diagnostic.py              # why 5 s windows aren't enough (no training)
 python scripts/summarize_kcl_results.py             # rank every result into docs/experiments.md
+python -m src.training.mossink_disease               # disease classification, leave one donor line out
+python scripts/stim_benchmark.py                     # detecting responses to stimulation (DANDI:001336)
 ```
 
 **Serve the API:**
@@ -187,16 +191,18 @@ organoid-signal-decoder/
 - Channel-count-independent encoder with self-supervised pretraining (v2: rate input, 5 s windows)
 - KCL training script and experiment runner (pretrained vs from scratch vs frozen, multiple seeds)
 - Full GPU comparison: window-level encoder, CNN, whole-well model; per-fold pretraining on 001603 + Mossink + KCL
+- Paired model and final tests: KCL batch 3 and the cross-lab test on DANDI:001872, each run once
+- Disease classification on Mossink et al. 2021, with its final test
+- Responses to stimulation: analysis, benchmark, and the `stimulation` block in the API's `/analyze`
 
-**Next** (plan and rules in [`docs/TASKS.md`](docs/TASKS.md), "Model plan")
-- Beat 0.429 on KCL age: augmentation, ordinal head, combining the network with the activity features
-- Write the rules for the cross-lab age test on DANDI:001872 before running anything on it
-- Check spike detection on the very quiet day-6 KCL recordings
+**Next** (team tasks in [`docs/TASKS.md`](docs/TASKS.md))
+- Web app: the upload tool, "which recording is older?" with its confidence, and a warning for recordings unlike the training data
+- Final report and presentation
+- A second cross-lab test, if a lab shares repeated recordings of the same cultures at known ages
 
 **Later**
-- Out-of-distribution warnings
-- Web app: upload, metrics, age estimate, fine-tuning on a user's own labels
-- Final evaluation on held-out data, reported per organoid
+- Fine-tuning on a user's own labels in the web app
+- Check spike detection on the very quiet day-6 KCL recordings
 
 ## Team
 

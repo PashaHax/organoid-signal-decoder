@@ -18,8 +18,9 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 - **Main result (final test, KCL batch 3, run once):** given two recordings of the same culture, our main model says which is older correctly **0.690** of the time, against **0.636** for logistic regression on 9 activity features. It beats that baseline in all three training runs. Figures: `docs/figures/`.
 - **Another lab (DANDI:001872, run once):** no method, network or features, works better than chance. That is a finding, and the report says so.
 - **Single recording, "which day is it?":** about 0.4 accuracy for every method (chance 0.25). The networks don't beat the best baselines there.
-- **New (2026-11-18): disease classification** on Mossink et al. 2021: is an unseen donor line a control, Kleefstra syndrome or MELAS? Development results are coming in now; the plan is in `docs/experiments.md` (2026-11-18).
-- **Next:** detecting responses to stimulation (an app feature), and putting the model into the web app.
+- **Disease classification (Mossink et al. 2021, 2026-11-18):** on donor lines never seen in training, patient lines are told apart from controls (final test AUC 0.92-0.96), but Kleefstra syndrome and MELAS are not (the final test swaps them). Figure: `docs/figures/mossink_disease.png`.
+- **Responses to stimulation (DANDI:001336, 2026-11-18):** the app's `/analyze` now reports how an organoid responded to each pulse. Counting spikes is enough to detect the response; the network adds nothing. Figure: `docs/figures/stimulation.png`.
+- **Next:** the web app (task 5, and Guri's API work), the report and the presentation.
 
 ---
 
@@ -179,7 +180,7 @@ Include one diagram of the pipeline (a mermaid block renders on GitHub).
 
 **Time:** 4-6 hours · **Coding:** none
 
-Ten to twelve slides that tell the story: the problem; the data; the first models and why they failed (5-second windows were mostly silence); the whole-well and paired models; the results (development, then KCL batch 3, then the other lab); the disease classification (leave one slide as a placeholder until its results are final); what it means; the web app. Use the figures in `docs/figures/` as they are. Google Slides or PowerPoint is fine; the outline goes in the repo.
+Ten to twelve slides that tell the story: the problem; the data; the first models and why they failed (5-second windows were mostly silence); the whole-well and paired models; the results (development, then KCL batch 3, then the other lab); the disease classification and the responses to stimulation (`docs/figures/mossink_disease.png`, `stimulation.png`); what it means; the web app. Use the figures in `docs/figures/` as they are. Google Slides or PowerPoint is fine; the outline goes in the repo.
 
 **Files:** `docs/presentation_outline.md` (slide-by-slide outline, plus a link to the slides)
 **Done when:** the outline and the slides exist, and the team has done one run-through.
@@ -196,7 +197,7 @@ Sketch each screen (a photo of paper sketches, Figma, or a text wireframe) and w
 3. A warning when a recording doesn't look like the data the model was trained on. We know the model fails on another lab's organoids, so the app has to say so.
 4. The "research use only" notice
 
-The wording matters as much as the layout: plain language about what the model can and can't do. A screen for disease classification may follow, depending on its results; ask Guri before designing one.
+The wording matters as much as the layout: plain language about what the model can and can't do. Disease classification only works as "patient line vs control", not for naming the disease, so ask Guri before designing a screen for it. Responses to stimulation are already in the `/analyze` result (`docs/api.md`): add them to screen 1.
 
 **Files:** `docs/design/web_app.md` (images in `docs/design/`)
 **Done when:** all four screens have a sketch and final wording. This feeds the web app (task 5) and Guri's API work.
@@ -244,7 +245,8 @@ Write the results section in plain words, using the figures in `docs/figures/` a
 - **Final test on KCL batch 3:** the main model against the baseline, with intervals
 - **Single-recording age** on batch 3
 - **Another lab (DANDI:001872):** nothing transfers, and why ("more spikes = older" reverses after day 57)
-- **Disease classification:** a placeholder section until Guri marks its results final
+- **Disease classification:** development vs final test, and why the two diseases get swapped (`docs/experiments.md`, 2026-11-18)
+- **Responses to stimulation:** what the app reports, and the benchmark (spike count vs network)
 
 **Read first:** `docs/experiments.md` (2026-10-22 notes), `docs/eval_report.md`
 **Files:** `docs/report/3_results.md`
@@ -298,8 +300,6 @@ For the disease task, read Mossink et al. 2021 (and any follow-up papers) and li
 # Guri's current work (not team tasks)
 
 Listed so everyone knows what's happening in `src/`, `scripts/` and `tests/`:
-- **Disease classification** (Mossink et al. 2021): development run in progress, 2026-11-18. The final test on the reserved lines (Control10, KS4, MELAS3) runs once, after the development results are reviewed.
-- **Responses to stimulation** (DANDI:001336): an app feature that detects and measures evoked responses, using 6 more BO14 sessions; one final check on the held-out organoid SO1.
 - **Web app API:** endpoints for comparing two recordings and for the "doesn't look like our training data" warning (feeds tasks 5 and 22).
 
 ## Rules for every experiment
@@ -308,7 +308,7 @@ These keep a result real. With few test folds, trying many variants will eventua
 1. **Write the experiment down before running it**: a note in `docs/experiments.md` saying what changes and what you expect.
 2. **Log every run, including failures.** Never delete a bad result.
 3. **Three seeds**, compared against the baseline on the same data.
-4. **Held-out data is scored once, at the end:** KCL batch 3, DANDI:001872 (already used), Mossink lines Control10, KS4 and MELAS3, and DANDI:001336 organoid SO1. Never train, tune or pretrain on them.
+4. **Held-out data is scored once, at the end, and all of it has now been used:** KCL batch 3, DANDI:001872, and Mossink lines Control10, KS4 and MELAS3. DANDI:001336 organoid SO1 stays held out (it has no stimulus channel, so its stimulation check couldn't run). Never train, tune or pretrain on any of them.
 5. Keep a count of how many variants were tried; the final report states it.
 
 ---
@@ -329,5 +329,7 @@ These keep a result real. With few test folds, trying many variants will eventua
 | 13 | Network + features (ensemble ties the baseline) | Guri | `docs/experiments.md`, 2026-10-04 |
 | 14 | Rules for the cross-lab test | Guri | `docs/cross_lab_test.md` |
 | 15 | Paired model and final tests | Guri | `docs/experiments.md`, 2026-10-17 and 10-22; `docs/eval_report.md` |
+| - | Disease classification (Mossink et al. 2021) and its final test | Guri | `docs/experiments.md`, 2026-11-18; `src/training/mossink_disease.py` |
+| - | Responses to stimulation: analysis, benchmark, API | Guri | `docs/experiments.md`, 2026-11-18; `src/analysis/stim_response.py`; `docs/api.md` |
 
 Dropped: task 12 (pretraining for long timescales), not planned before the final report.

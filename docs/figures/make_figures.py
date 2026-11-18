@@ -272,6 +272,48 @@ def fig_mossink() -> None:
     finish(fig, "mossink_disease.png", bottom=0.07)
 
 
+STIM = Path("data/processed/stim")
+
+
+def fig_stimulation() -> None:
+    """DANDI:001336: detecting evoked activity (AUC by method) and evoked spikes per pulse by current."""
+    dev = json.loads((STIM / "benchmark_dev.json").read_text())
+    final_path = STIM / "benchmark_final.json"
+    final = json.loads(final_path.read_text()) if final_path.exists() else None
+    tests = [("Train BO2, test BO14", dev["scores"]["train_sub-BO2_test_sub-BO14"]),
+             ("Train BO14, test BO2", dev["scores"]["train_sub-BO14_test_sub-BO2"])]
+    if final and final.get("scores"):
+        tests.append(("Train BO2+BO14, test SO1\n(held out, once)", final["scores"]))
+    methods = [("auc_count", "Spike count", LOGREG), ("auc_poisson", "Poisson score", BASELINE2),
+               ("auc_network", "Network", V18)]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.6, 4.4), gridspec_kw={"width_ratios": [1.15, 1]})
+    ys = np.arange(len(tests))[::-1]
+    for y, (_, s) in zip(ys, tests):
+        for k, (key, label, color) in enumerate(methods):
+            ax1.scatter([s[key]], [y + (1 - k) * 0.18], s=56, color=color, edgecolor=SURFACE, linewidth=1.2, zorder=3,
+                        label=label if y == ys[0] else None)
+    ax1.set_yticks(ys, [t[0] for t in tests])
+    ax1.set_xlim(0.5, 1.0)
+    ax1.set_ylim(-0.6, len(tests) - 0.4)
+    ax1.set_xlabel("ROC AUC: evoked vs spontaneous windows")
+    ax1.grid(axis="y", visible=False)
+    ax1.tick_params(axis="y", length=0)
+    ax1.legend(loc="lower left", fontsize=8.5)
+    summaries = dev["summaries"] + (final["summaries"] if final else [])
+    for subject, color, label in (("sub-BO2", LOGREG, "BO2 (3 electrodes)"), ("sub-BO14", V19, "BO14 (16 electrodes)")):
+        rows = sorted((s["current_ua"], s["evoked_spikes_mean"]) for s in summaries
+                      if s["subject"] == subject and s["current_ua"] is not None)
+        if rows:
+            x, y = zip(*rows)
+            ax2.plot(x, y, color=color, linewidth=2, marker="o", markersize=6, markeredgecolor=SURFACE, label=label)
+    ax2.set_xlabel("Stimulation current (uA)")
+    ax2.set_ylabel("Evoked spikes per pulse (50-500 ms)")
+    ax2.legend(loc="upper right", fontsize=8.5)
+    title(fig, ax1, "Detecting responses to stimulation (DANDI:001336)",
+          "Counting spikes after each pulse already separates evoked from spontaneous activity; the network adds nothing.")
+    finish(fig, "stimulation.png")
+
+
 def main() -> None:
     style()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -285,6 +327,7 @@ def main() -> None:
     fig_age_dev_vs_final()
     fig_confidence()
     fig_mossink()
+    fig_stimulation()
     print("wrote", ", ".join(sorted(p.name for p in OUT.glob("*.png"))))
 
 
