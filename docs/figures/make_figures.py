@@ -236,6 +236,42 @@ def fig_confidence() -> None:
     finish(fig, "confidence_batch3.png")
 
 
+MOSSINK = Path("data/processed/mossink/results")
+
+
+def fig_mossink() -> None:
+    """Disease classification (Mossink et al. 2021): 3-class balanced accuracy and control-vs-disease AUC, dev vs final."""
+    def runs(method: str, split: str, key: str) -> list[float]:
+        return [json.loads(p.read_text())[key] for p in sorted(MOSSINK.glob(f"mossink_{method}_{split}_seed*.json"))]
+    rows = [("Logistic regression (9 features)", "logreg", LOGREG), ("Network (frozen encoder)", "net", V18),
+            ("Network + 9 features", "net_features", V19), ("Random forest (9 features)", "rf", BASELINE2)]
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 4.4), sharey=True)
+    panels = (("balanced_accuracy", "Control / Kleefstra / MELAS:\nbalanced accuracy", 1 / 3),
+              ("control_vs_disease_auc", "Control vs disease:\nROC AUC", 0.5))
+    ys = np.arange(len(rows))[::-1]
+    for ax, (key, label, chance) in zip(axes, panels):
+        for y, (_, method, color) in zip(ys, rows):
+            dev, fin = runs(method, "dev", key), runs(method, "final", key)
+            ax.scatter([np.mean(dev)], [y + 0.12], s=60, facecolor=SURFACE, edgecolor=color, linewidth=2, zorder=3)
+            ax.text(np.mean(dev), y + 0.34, f"{np.mean(dev):.2f}", ha="center", fontsize=8.5, color=INK2)
+            if fin:
+                ax.scatter([np.mean(fin)], [y - 0.12], s=64, color=color, edgecolor=SURFACE, linewidth=1.5, zorder=4)
+                ax.text(np.mean(fin), y - 0.5, f"{np.mean(fin):.2f}", ha="center", fontsize=8.5, color=INK)
+        chance_line(ax, chance, "chance", vertical=True)
+        ax.set_xlim(0.2, 1.0)
+        ax.set_xlabel(label)
+        ax.grid(axis="y", visible=False)
+        ax.tick_params(axis="y", length=0)
+    axes[0].set_yticks(ys, [r[0] for r in rows])
+    axes[0].set_ylim(-0.8, len(rows) - 0.3)
+    axes[0].scatter([], [], s=60, facecolor=SURFACE, edgecolor=INK2, linewidth=2, label="Development (14 lines, leave one out)")
+    axes[0].scatter([], [], s=64, color=INK2, label="Final test (Control10, KS4, MELAS3, once)")
+    bottom_legend(fig, axes[0])
+    title(fig, axes[0], "Disease classification on unseen donor lines (Mossink et al. 2021)",
+          "Patient lines are told apart from controls; Kleefstra syndrome and MELAS are not (the final test swaps them).")
+    finish(fig, "mossink_disease.png", bottom=0.07)
+
+
 def main() -> None:
     style()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -248,6 +284,7 @@ def main() -> None:
     fig_cross_lab(cross_all)
     fig_age_dev_vs_final()
     fig_confidence()
+    fig_mossink()
     print("wrote", ", ".join(sorted(p.name for p in OUT.glob("*.png"))))
 
 

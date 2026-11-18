@@ -12,5 +12,9 @@ Nothing is refitted. Numbers and rules: `docs/experiments.md` (2026-10-22 notes)
 | `age_dev_vs_final.png` | Single-recording age, exact-day balanced accuracy: development vs KCL batch 3 | Exact day stays near 0.4 for every method; on batch 3 the networks don't beat the best baselines (random forest, 0.428-0.442). |
 | `confidence_batch3.png` | KCL batch 3: accuracy on the most confident share of pairs, and calibration gap (ECE) | Confident answers are more reliable for every method; variant 19 is best calibrated (ECE 0.070 vs 0.116 for logistic regression), though less than on development data. |
 
+| `mossink_disease.png` | Disease classification on Mossink et al. 2021: three-class balanced accuracy and control-vs-disease AUC, development (leave one line out) and final test (3 reserved lines) | On donor lines never seen in training, patient lines are told apart from controls (final AUC 0.92-0.96), but Kleefstra syndrome and MELAS are not: the final test swaps them, leaving the three-class score near chance. |
+
+The disease figure reads `data/processed/mossink/results/`.
+
 Colors follow the method in every figure: variant 19 blue, variant 18 orange, the ensemble aqua, the whole-well
 age model yellow, logistic regression and other references in neutral gray.
