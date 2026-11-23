@@ -232,6 +232,24 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
   AUCs are development-only, on the two organoids that shaped the preprocessing (now said wherever they appear).
   Mossink plate MEA38 lists wells A5, A6, B6 under both Control1 and Control7 with different content (probably a
   folder or plate-number quirk; both are controls). Deterministic baselines appear as "3 seeds +/- 0.000".
+- **What the literature says about Kleefstra vs MELAS** (`docs/review/kleefstra_melas_notes.md`, from Mossink 2021,
+  its supplement, Frega 2019 and Klein Gunnewiek 2021; check a claim against its source before citing it):
+  - **Same-person lines.** 5 of the 7 patient lines have a clone of the same donor among the controls (KS3/Control9,
+    KS4/Control10, MELAS1/Control2, MELAS2/Control4, MELAS3/Control5); KS4 is Control10 with a CRISPR-made EHMT1
+    mutation. So the final test holds one same-person pair (Control10 vs KS4, also on the same plate), and
+    leave-one-*line*-out development sometimes trains on the tested line's own donor. A line's matched clone in
+    training carries the *opposite* label, so this tends to lower development scores, not raise them; a
+    leave-one-*donor*-out split would be the cleaner design.
+  - **The two diseases differ in opposite directions on burst duration** (Kleefstra longer than control, MELAS
+    shorter) **and on the share of spikes outside bursts** (lower in Kleefstra, much higher in MELAS); network burst
+    rate falls in both. Mossink et al. separate the three groups with exactly these. Our 9 features are mostly
+    activity and synchrony measures, which separate patient from control but rank KS and MELAS on one
+    "less active" axis, a likely reason the two get swapped. KS4 is the least active Kleefstra line in the paper
+    (0.50 network bursts per minute, near the MELAS lines' 0.15-0.41), which fits it being called MELAS.
+  - **noBDNF** is not mentioned in the paper, its supplement or the data page; Mossink report KS4 with 12 wells,
+    the same as the data, so the published KS4 numbers probably include them. All 6 are on one plate (MEA31).
+  - MELAS heteroplasmy: MELAS1 66%, MELAS2 80%, MELAS3 70%. Nothing in the papers predicts MELAS3 looking
+    Kleefstra-like.
 - **New data for a fresh test** (`dataset_search.md`): Trujillo et al. 2019 cortical organoids (UCSD, Zenodo,
   Axion, the same 8 wells recorded weekly about 37 times) is the best fit for age; MEA-NAP NGN2 neurons
   (Harvard Dataverse, 15 wells x 4 ages) second. No open dataset has enough patient lines for another disease test.
