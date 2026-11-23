@@ -168,13 +168,16 @@ Scorer = Callable[[list[WellData]], np.ndarray]  # pieces -> one score per piece
 
 
 def score_all(recordings: list[tuple[str, str, str]], scorers: dict[str, Scorer],
-              all_electrode_scorers: dict[str, Scorer] | None = None, loader=load_blind, layout: str = "grid") -> dict:
-    """Score per recording and method = mean over its pieces. Also stores n_active (activity only, for the secondary)."""
+              all_electrode_scorers: dict[str, Scorer] | None = None, loader=load_blind, layout: str = "grid",
+              make_pieces: Callable[[SpikeRecording], list[SpikeRecording]] | None = None) -> dict:
+    """Score per recording and method = mean over its pieces. Also stores n_active (activity only, for the secondary).
+
+    make_pieces: how a recording becomes KCL-shaped pieces (default: 001872's grid placements, kcl_like_pieces)."""
     out = {}
     for k, (session, subject, path) in enumerate(recordings):
         t0 = time.time()
         rec = loader(path)
-        pieces = [as_well_data(p) for p in kcl_like_pieces(rec, layout)]
+        pieces = [as_well_data(p) for p in (make_pieces(rec) if make_pieces else kcl_like_pieces(rec, layout))]
         scores = {name: float(np.mean(f(pieces))) for name, f in scorers.items()}
         if all_electrode_scorers:
             whole = [as_well_data(p) for p in all_electrode_pieces(rec)]

@@ -18,7 +18,7 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 - **Main result (final test, KCL batch 3, run once):** given two recordings of the same culture, our main model says which is older correctly **0.690** of the time, against **0.636** for logistic regression on 9 activity features. It beats that baseline in all three training runs. Figures: `docs/figures/`.
 - **Another lab (DANDI:001872, run once):** no method, network or features, works better than chance. That is a finding, and the report says so.
 - **Single recording, "which day is it?":** about 0.4 accuracy for every method (chance 0.25). The networks don't beat the best baselines there.
-- **Disease classification (Mossink et al. 2021, 2026-11-18):** on donor lines never seen in training, patient lines are told apart from controls (final test AUC 0.92-0.96), but Kleefstra syndrome and MELAS are not (the final test swaps them). Figure: `docs/figures/mossink_disease.png`.
+- **Disease classification (Mossink et al. 2021, 2026-11-18):** on donor lines never seen in training, patient lines are told apart from controls (AUC 0.69-0.73 over 14 development lines; 0.92-0.96 on the 3 reserved lines, only one of them a control), but Kleefstra syndrome and MELAS are not (the final test swaps them). Figure: `docs/figures/mossink_disease.png`.
 - **Responses to stimulation (DANDI:001336, 2026-11-18):** the app's `/analyze` now reports how an organoid responded to each pulse. Counting spikes is enough to detect the response; the network adds nothing. Figure: `docs/figures/stimulation.png`.
 - **Next:** the web app (task 5, and Guri's API work), the report and the presentation.
 
@@ -308,7 +308,7 @@ These keep a result real. With few test folds, trying many variants will eventua
 1. **Write the experiment down before running it**: a note in `docs/experiments.md` saying what changes and what you expect.
 2. **Log every run, including failures.** Never delete a bad result.
 3. **Three seeds**, compared against the baseline on the same data.
-4. **Held-out data is scored once, at the end, and all of it has now been used:** KCL batch 3, DANDI:001872, and Mossink lines Control10, KS4 and MELAS3. DANDI:001336 organoid SO1 stays held out (it has no stimulus channel, so its stimulation check couldn't run). Never train, tune or pretrain on any of them.
+4. **Held-out data is scored once, at the end, and all of it has now been used:** KCL batch 3, DANDI:001872, and Mossink lines Control10, KS4 and MELAS3. DANDI:001336 organoid SO1 stays held out (it has no stimulus channel, so its stimulation check couldn't run). Never train, tune or pretrain on any of them. Exception to know about: the multi-dataset encoders (`enc_multi_*.pt`) were pretrained on Mossink wells including MELAS3, and validated on Control10 and KS4, so they must never be used for the Mossink disease task (`mossink_disease.py` refuses them; it uses `spike_encoder.pt`).
 5. Keep a count of how many variants were tried; the final report states it.
 
 ---
@@ -317,7 +317,7 @@ These keep a result real. With few test folds, trying many variants will eventua
 
 | # | Task | Who | Where |
 |---|---|---|---|
-| 2 | Glossary (35 terms) | Sheikh | `docs/glossary.md` |
+| 2 | Glossary (32 terms) | Sheikh | `docs/glossary.md` |
 | 3 | API guide and manual test | Sheikh | `docs/api.md` |
 | 4 | Automatic tests on GitHub | Sheikh | `.github/workflows/tests.yml` |
 | 6 | Preprocessing tests (14) | Sheikh | `tests/test_preprocessing.py` |

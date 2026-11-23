@@ -71,7 +71,8 @@ curl -F "file=@data/raw/dandi/001336/sub-BO2/sub-BO2_ses-BO2-W1Stim-111723-60uA2
 On Windows PowerShell, use `curl.exe` in place of `curl` in both commands. The form field
 must be called `file`. Send the file as multipart form data (`-F`), not JSON.
 
-The real upload returned HTTP 200 with this body (2026-10-12, default analysis limits):
+The real upload returned HTTP 200 with this body (2026-10-12, default analysis limits). Since 2026-11-18 the
+response also has a `stimulation` field (see below); for this file, which has 3 pulses, it is not `null`:
 
 ```json
 {

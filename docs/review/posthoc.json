@@ -1,0 +1,311 @@
+{
+ "mossink_final_without_noBDNF": {
+  "logreg seed 0": {
+   "reported": {
+    "n_wells": 36,
+    "balanced_accuracy": 0.271,
+    "control_vs_disease_auc": 0.916
+   },
+   "without noBDNF": {
+    "n_wells": 30,
+    "balanced_accuracy": 0.327,
+    "control_vs_disease_auc": 0.891
+   }
+  },
+  "net seed 0": {
+   "reported": {
+    "n_wells": 36,
+    "balanced_accuracy": 0.377,
+    "control_vs_disease_auc": 0.938
+   },
+   "without noBDNF": {
+    "n_wells": 30,
+    "balanced_accuracy": 0.405,
+    "control_vs_disease_auc": 0.928
+   }
+  },
+  "net seed 1": {
+   "reported": {
+    "n_wells": 36,
+    "balanced_accuracy": 0.35,
+    "control_vs_disease_auc": 0.981
+   },
+   "without noBDNF": {
+    "n_wells": 30,
+    "balanced_accuracy": 0.405,
+    "control_vs_disease_auc": 0.982
+   }
+  },
+  "net seed 2": {
+   "reported": {
+    "n_wells": 36,
+    "balanced_accuracy": 0.377,
+    "control_vs_disease_auc": 0.95
+   },
+   "without noBDNF": {
+    "n_wells": 30,
+    "balanced_accuracy": 0.405,
+    "control_vs_disease_auc": 0.946
+   }
+  }
+ },
+ "mossink_dev_without_near_duplicates": {
+  "logreg seed 0": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.644,
+    "control_vs_disease_auc": 0.685
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.64,
+    "control_vs_disease_auc": 0.681
+   }
+  },
+  "net seed 0": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.636,
+    "control_vs_disease_auc": 0.726
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.652,
+    "control_vs_disease_auc": 0.739
+   }
+  },
+  "net seed 1": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.624,
+    "control_vs_disease_auc": 0.711
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.641,
+    "control_vs_disease_auc": 0.72
+   }
+  },
+  "net seed 2": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.624,
+    "control_vs_disease_auc": 0.712
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.628,
+    "control_vs_disease_auc": 0.717
+   }
+  },
+  "net_features seed 0": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.584,
+    "control_vs_disease_auc": 0.723
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.597,
+    "control_vs_disease_auc": 0.733
+   }
+  },
+  "net_features seed 1": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.527,
+    "control_vs_disease_auc": 0.647
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.537,
+    "control_vs_disease_auc": 0.657
+   }
+  },
+  "net_features seed 2": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.582,
+    "control_vs_disease_auc": 0.699
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.585,
+    "control_vs_disease_auc": 0.703
+   }
+  },
+  "rf seed 0": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.345,
+    "control_vs_disease_auc": 0.39
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.351,
+    "control_vs_disease_auc": 0.399
+   }
+  },
+  "rf seed 1": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.341,
+    "control_vs_disease_auc": 0.374
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.347,
+    "control_vs_disease_auc": 0.384
+   }
+  },
+  "rf seed 2": {
+   "reported": {
+    "n_wells": 336,
+    "balanced_accuracy": 0.353,
+    "control_vs_disease_auc": 0.376
+   },
+   "without near-duplicates": {
+    "n_wells": 332,
+    "balanced_accuracy": 0.36,
+    "control_vs_disease_auc": 0.387
+   }
+  }
+ },
+ "cross_lab_001872_confidence": {
+  "logreg": {
+   "n_pairs": 144,
+   "accuracy_by_coverage": {
+    "1.0": 0.465,
+    "0.9": 0.431,
+    "0.7": 0.366,
+    "0.5": 0.333,
+    "0.3": 0.116
+   },
+   "ece": 0.232
+  },
+  "net_seed0": {
+   "n_pairs": 144,
+   "accuracy_by_coverage": {
+    "1.0": 0.458,
+    "0.9": 0.438,
+    "0.7": 0.386,
+    "0.5": 0.347,
+    "0.3": 0.279
+   },
+   "ece": 0.149
+  },
+  "net_seed1": {
+   "n_pairs": 144,
+   "accuracy_by_coverage": {
+    "1.0": 0.417,
+    "0.9": 0.4,
+    "0.7": 0.376,
+    "0.5": 0.333,
+    "0.3": 0.14
+   },
+   "ece": 0.173
+  },
+  "net_seed2": {
+   "n_pairs": 144,
+   "accuracy_by_coverage": {
+    "1.0": 0.417,
+    "0.9": 0.408,
+    "0.7": 0.416,
+    "0.5": 0.389,
+    "0.3": 0.349
+   },
+   "ece": 0.183
+  },
+  "net_features_seed0": {
+   "n_pairs": 144,
+   "accuracy_by_coverage": {
+    "1.0": 0.472,
+    "0.9": 0.477,
+    "0.7": 0.426,
+    "0.5": 0.319,
+    "0.3": 0.163
+   },
+   "ece": 0.199
+  },
+  "net_features_seed1": {
+   "n_pairs": 144,
+   "accuracy_by_coverage": {
+    "1.0": 0.458,
+    "0.9": 0.446,
+    "0.7": 0.376,
+    "0.5": 0.292,
+    "0.3": 0.14
+   },
+   "ece": 0.197
+  },
+  "net_features_seed2": {
+   "n_pairs": 144,
+   "accuracy_by_coverage": {
+    "1.0": 0.444,
+    "0.9": 0.438,
+    "0.7": 0.376,
+    "0.5": 0.347,
+    "0.3": 0.163
+   },
+   "ece": 0.175
+  },
+  "net_mean": {
+   "accuracy_by_coverage": {
+    "1.0": 0.431,
+    "0.9": 0.415,
+    "0.7": 0.393,
+    "0.5": 0.356,
+    "0.3": 0.256
+   },
+   "ece": 0.168
+  },
+  "net_features_mean": {
+   "accuracy_by_coverage": {
+    "1.0": 0.458,
+    "0.9": 0.454,
+    "0.7": 0.393,
+    "0.5": 0.319,
+    "0.3": 0.155
+   },
+   "ece": 0.19
+  }
+ },
+ "kcl_batch3_pairs_by_plate_and_line": {
+  "plate AP41 (144 pairs)": {
+   "logistic regression": 0.493,
+   "variant 19 seed 0": 0.556,
+   "variant 19 seed 1": 0.535,
+   "variant 19 seed 2": 0.59
+  },
+  "plate AP42 (72 pairs)": {
+   "logistic regression": 0.542,
+   "variant 19 seed 0": 0.583,
+   "variant 19 seed 1": 0.611,
+   "variant 19 seed 2": 0.653
+  },
+  "plate AP8 (144 pairs)": {
+   "logistic regression": 0.826,
+   "variant 19 seed 0": 0.854,
+   "variant 19 seed 1": 0.868,
+   "variant 19 seed 2": 0.847
+  },
+  "cell line 272XX (72 pairs)": {
+   "logistic regression": 0.722,
+   "variant 19 seed 0": 0.778,
+   "variant 19 seed 1": 0.792,
+   "variant 19 seed 2": 0.764
+  },
+  "cell line 59XY (72 pairs)": {
+   "logistic regression": 0.931,
+   "variant 19 seed 0": 0.931,
+   "variant 19 seed 1": 0.944,
+   "variant 19 seed 2": 0.931
+  },
+  "cell line KOLF (216 pairs)": {
+   "logistic regression": 0.509,
+   "variant 19 seed 0": 0.565,
+   "variant 19 seed 1": 0.56,
+   "variant 19 seed 2": 0.611
+  }
+ }
+}

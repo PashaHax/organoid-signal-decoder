@@ -47,16 +47,18 @@ CONDITION = {"Control": "control", "KS": "kleefstra", "MELAS": "melas"}
 RESERVED_LINES = frozenset({"Control10", "KS4", "MELAS3"})  # final test, chosen 2026-11-18 before any result
 METHODS = ("logreg", "rf", "net", "net_features")
 N_BOOT = 10_000
+NEAR_DUPLICATE_SHARE = 0.75  # same plate position under two lines and >= 75% of electrodes identical: one recording
 
 
 @dataclass
 class MossinkWell:
     path: str
-    subject: str  # line[_coating]_MEA<n>_<well>, e.g. Control6_hLAM_MEA1_A1
+    subject: str  # line[_coating]_MEA<n>_<well>[_noBDNF], e.g. Control6_hLAM_MEA1_A1
     session: str
     line: str  # donor line, e.g. Control6, KS2, MELAS1
     condition: str  # control / kleefstra / melas
     mea: str
+    culture: str = "standard"  # "noBDNF": grown without BDNF (6 KS4 wells on MEA31), found 2026-11-23
 
     def load(self) -> SpikeRecording:
         return SpikeRecording.load(self.path)
@@ -66,6 +68,46 @@ def line_of(subject: str) -> str:
     return subject.split("_")[0]
 
 
+def culture_of(subject: str) -> str:
+    return "noBDNF" if subject.endswith("_noBDNF") else "standard"
+
+
+def well_position(subject: str) -> tuple[str, str] | None:
+    """(plate, well), e.g. ("MEA3", "B6"): two lines can't share one physical well."""
+    parts = subject.split("_")
+    return next(((p, parts[i + 1]) for i, p in enumerate(parts[:-1]) if p.startswith("MEA")), None)
+
+
+def same_recording(a: SpikeRecording, b: SpikeRecording, share: float = NEAR_DUPLICATE_SHARE) -> bool:
+    """Most electrodes carry identical spike trains: one recording stored twice (2026-11-23: Control2/MELAS1
+    MEA3_B6 and MEA5_D2 match on 11 of 12 electrodes, so the byte-identical check missed them)."""
+    if a.n_units != b.n_units or a.n_units == 0:
+        return False
+    same = sum(len(x) == len(y) and np.array_equal(x, y) for x, y in zip(a.spike_times, b.spike_times))
+    return same >= share * a.n_units
+
+
+def reserved_lines_seen(meta: dict) -> set[str]:
+    """Reserved lines an encoder was pretrained on, or validated on (validation picks the saved checkpoint)."""
+    if "train_subjects" not in meta:
+        raise ValueError("the checkpoint doesn't record its pretraining subjects, so it can't be checked")
+    seen = {line_of(s) for s in meta["train_subjects"]} & RESERVED_LINES
+    if "mossink2021" in meta.get("datasets", []):
+        from src.training.pretrain import MOSSINK_VAL_LINES
+        seen |= set(MOSSINK_VAL_LINES) & RESERVED_LINES
+    return seen
+
+
+def load_clean_encoder(ckpt: Path, device):
+    """load_encoder, refusing any encoder that saw a reserved line (the multi-dataset encoders all did)."""
+    encoder, meta = load_encoder(ckpt, device)
+    seen = reserved_lines_seen(meta)
+    if seen:
+        raise ValueError(f"{ckpt} was pretrained or validated on reserved lines {sorted(seen)}: using it here would "
+                         "leak the final test. Use checkpoints/spike_encoder.pt (DANDI:001603 only).")
+    return encoder, meta
+
+
 def condition_of(line: str) -> str:
     prefix = line.rstrip("0123456789")
     if prefix not in CONDITION:
@@ -73,18 +115,43 @@ def condition_of(line: str) -> str:
     return CONDITION[prefix]
 
 
-def load_wells(manifest: Path = MANIFEST) -> list[MossinkWell]:
-    """Mossink wells from the manifest; every copy of a recording stored under more than one well is dropped."""
+def near_duplicate_subjects(rows: list[dict], loader=SpikeRecording.load) -> set[str]:
+    """Subjects stored at the same plate position under two lines whose spike trains are mostly identical."""
+    by_position = defaultdict(list)
+    for r in rows:
+        if (pos := well_position(r["subject"])) is not None:
+            by_position[pos].append(r)
+    out = set()
+    for group in by_position.values():
+        if len({line_of(r["subject"]) for r in group}) < 2:
+            continue
+        recs = {r["subject"]: loader(r["path"]) for r in group}
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                if line_of(a["subject"]) != line_of(b["subject"]) and same_recording(recs[a["subject"]], recs[b["subject"]]):
+                    out |= {a["subject"], b["subject"]}
+    return out
+
+
+def load_wells(manifest: Path = MANIFEST, near_duplicates: bool = True, loader=SpikeRecording.load) -> list[MossinkWell]:
+    """Mossink wells from the manifest; every copy of a recording stored under more than one well is dropped.
+
+    Byte-identical copies (9 Control2/MELAS1 wells) are found by content hash. With near_duplicates (default since
+    2026-11-23) wells sharing a plate position under two lines whose electrodes are mostly identical are dropped
+    too (2 more Control2/MELAS1 pairs). The reported 2026-11-18 results used the hash check only."""
     with open(manifest) as fh:
         rows = [r for r in csv.DictReader(fh) if r["dataset"] == "mossink2021"]
     copies = Counter(r["content_hash"] for r in rows)
+    rows = [r for r in rows if copies[r["content_hash"]] == 1]  # e.g. the 9 Control2/MELAS1 wells: labels contradict
+    if near_duplicates:
+        near = near_duplicate_subjects(rows, loader)
+        rows = [r for r in rows if r["subject"] not in near]
     out = []
     for r in rows:
-        if copies[r["content_hash"]] > 1:  # e.g. the 9 wells stored as both Control2 and MELAS1: labels contradict
-            continue
         line = line_of(r["subject"])
         mea = next((p for p in r["subject"].split("_") if p.startswith("MEA")), "")
-        out.append(MossinkWell(r["path"], r["subject"], r["session"], line, condition_of(line), mea))
+        out.append(MossinkWell(r["path"], r["subject"], r["session"], line, condition_of(line), mea,
+                               culture_of(r["subject"])))
     return out
 
 
@@ -132,7 +199,7 @@ def baseline_model(kind: str, seed: int = 0):
 # ---- network: whole-well model on the frozen encoder, trained from the cache -----------------------------------
 
 def make_network(ckpt: Path, use_features: bool, device) -> WholeWellClassifier:
-    encoder, _ = load_encoder(ckpt, device)
+    encoder, _ = load_clean_encoder(ckpt, device)
     for name, p in encoder.named_parameters():  # frozen: only the encoder's pooling (never pretrained) learns
         p.requires_grad = name.startswith("pool.")
     return WholeWellClassifier(encoder, len(CLASSES), n_features=len(FEATURES) if use_features else 0).to(device)
@@ -308,7 +375,7 @@ def main() -> None:
     for method in args.methods:
         if method.startswith("net") and cache is None:
             t0 = time.time()
-            encoder, _ = load_encoder(args.ckpt, device)
+            encoder, _ = load_clean_encoder(args.ckpt, device)
             cache = build_cache(encoder, data, range(len(data)), args.n_bins, device)
             print(f"cached {sum(len(c) for c in cache.values())} windows for {args.ckpt.name} ({time.time() - t0:.0f} s)", flush=True)
         for seed in ([0] if method == "logreg" else args.seeds):  # logistic regression is deterministic
@@ -332,6 +399,7 @@ def main() -> None:
             out = {"task": "mossink_disease", "method": method, "split": split, "seed": seed, "ckpt": str(args.ckpt),
                    "classes": list(CLASSES), **m,
                    "per_well": [{"session": wells[i].session, "line": wells[i].line, "true": wells[i].condition,
+                                 "culture": wells[i].culture,
                                  "proba": [round(float(v), 6) for v in proba[i]]} for i in idx],
                    "args": {k: str(v) for k, v in vars(args).items()}}
             path = result_path(args.results_dir, method, split, seed)

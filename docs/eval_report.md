@@ -1,9 +1,8 @@
 # Evaluation report: paired KCL model
 
 _2026-10-17 (runs 2026-10-06 to 10-17). Plan fixed before running: `docs/experiments.md` (evaluation plan, 2026-10-06; variant 20, 2026-10-07).
-Development data only (KCL batches 1-2, leave-one-batch-out). The reserved final test (batch 3) and the cross-lab
-test (DANDI:001872) have not been run. Numbers come from `scripts/kcl_eval_report.py` and `src/training/pairs_kcl.py`;
-raw output in `data/processed/kcl/results/eval_report.json`._
+Development data only (KCL batches 1-2, leave-one-batch-out). When this was written the final tests hadn't run; they ran once on 2026-10-22 (section 6b and `docs/experiments.md`). Numbers come from `scripts/kcl_eval_report.py` and `src/training/pairs_kcl.py`;
+raw output in `data/processed/kcl/results/eval_report.json` (written on the Mac, not on the RTX laptop; the batch 3 results are in `eval_report_final.json`)._
 
 ## Summary
 
@@ -223,7 +222,7 @@ whether the model transfers).
   the spikes of the earlier 5x version (75,786 vs 152,593; active electrodes 27% vs 52%). The mismatch was large,
   so re-detecting before the cross-lab test (decision D1) was worth it.
 
-## 10. Next
+## 10. Next (as of 2026-10-17; all three done on 2026-10-22)
 
 1. Pick what goes into the final tests (recommended: all main methods once, variant 19 reported as the main model).
 2. Pretrain the final encoder (all data except KCL batch 3) on the GPU laptop.

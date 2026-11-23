@@ -1,7 +1,7 @@
 # Cross-lab age test on DANDI:001872 (rules)
 
 **Status: FROZEN 2026-10-22. Decisions D1-D5 made by Guri (project lead), all as recommended; see
-"Decisions" below. No model has been run on 001872.** Any later change is written below under "Changes"
+"Decisions" below. The test was run once on 2026-10-22 (results: `docs/experiments.md`, `docs/cross_lab_results.json`).** Any later change is written below under "Changes"
 with its date and reason, and is made before any model output on 001872 exists.
 
 ## Why this test
@@ -50,6 +50,8 @@ into KCL-shaped pieces before any method sees it:
   electrodes, and averaging over 20 placements smooths this.
 - **Length:** each 600 s recording is split into two 300 s halves (KCL recordings are 300 s).
 - A recording's score for any method is the **mean over its 40 pieces** (20 subsets x 2 halves).
+  *Deviation (found 2026-11-23):* 5 day-52 recordings (wells 018, 020-023) last 599.98 s, so the code cut one
+  half and they were scored on 20 pieces. Not re-run; the effect on the headline is probably small.
 - The 9 activity features use the same function as KCL (`well_features`) on each piece.
 - **Secondary:** variant 18 (D) also scores each half with all recorded electrodes (up to 256,
   picked at random with seed 0 if there are more). The encoder was pretrained partly on HD-MEA
@@ -173,4 +175,5 @@ KCL batch 3 excluded (`checkpoints/enc_multi_exclfinal.pt`, see open checks).
   success): accuracy vs coverage (pairs ranked by |score difference|, most confident 100/90/70/50/30%) and
   calibration of methods B-E's stated confidence (bins 0.5-0.6 ... 0.9-1.0, ECE). Defined in
   `docs/experiments.md` (2026-10-22). Reason: the web app should say when it is unsure; this measures whether
-  its confidence can be trusted.
+  its confidence can be trusted. *Not computed in the 2026-10-22 run; computed 2026-11-23 from the saved scores
+  (`scripts/review_posthoc.py`; results in `docs/experiments.md`, "Review, 2026-11-23").*
