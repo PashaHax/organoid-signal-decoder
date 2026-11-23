@@ -281,5 +281,10 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
   - **Limits, stated now:** one cell line, one plate, one lab protocol; threshold 5.5 SD vs KCL's 6 (no raw voltage
     to redo it); organoids are about two months older at the first recording than KCL's oldest cultures; the 8
     wells share one plate, so plate effects can't be separated from age.
+  - **Changes before any model output (2026-11-23, after opening the first file's structure only):** the Zenodo
+    files are MATLAB v7.3 (HDF5), read with h5py; cells are stored as [channel, well]; wells 1-4 are empty as the
+    authors say. Each recording is **240 s**, so it is one piece per sub-grid with its true length (`cut` would
+    otherwise have labelled it 300 s and understated every rate by 20%). Sample numbers run 33 to 3,003,033 of
+    3,003,125, consistent with the timestamps.
   - **Compute:** the training is the 001872 run's (no encoder cache, about 1.5-2 h on the GPU); Guri is asked
     before the GPU is used.

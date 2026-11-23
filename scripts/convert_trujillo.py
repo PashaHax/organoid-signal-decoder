@@ -2,7 +2,9 @@
 
 Plan: docs/experiments.md, "New-lab age test: Trujillo et al. 2019" (2026-11-23). Each `LFP_Sp_YYMMDD.mat`
 holds one recording date of a 12-well Axion plate: `spikes[well, channel]` = multi-unit spike times as sample
-numbers at 12.5 kHz (authors' detection, 5.5 SD), `t_s` = the sample timestamps. Wells 1-4 are empty (authors), so
+numbers at 12.5 kHz (authors' detection, 5.5 SD), `t_s` = the sample timestamps. The Zenodo files are MATLAB v7.3
+(HDF5, read with h5py; cells stored as [channel, well]) although the authors' notes load them with scipy; both
+formats are read. Recordings are 240 s. Wells 1-4 are empty (authors), so
 wells 5-12 are converted. The LFP is not read.
 
 Recordings are written under neutral ids (`rec<hash>_wellNN`, no date) and the dates and ages go to a separate file
@@ -26,6 +28,7 @@ import sys
 import time
 from pathlib import Path
 
+import h5py
 import numpy as np
 from scipy import io
 
@@ -60,15 +63,29 @@ def spike_seconds(samples, t_s: np.ndarray) -> np.ndarray:
     return t_s[np.clip(s - 1, 0, len(t_s) - 1)] - t_s[0]
 
 
+def read_mat(path: Path) -> tuple[list[list[np.ndarray]], np.ndarray]:
+    """(spikes[well][channel] as sample numbers, t_s) from a v7.3 (HDF5) or older .mat file. The LFP isn't read."""
+    if h5py.is_hdf5(path):
+        with h5py.File(path, "r") as f:
+            cells, t_s = f["spikes"], np.asarray(f["t_s"], dtype=np.float64).ravel()  # cells: (channel, well)
+            def cell(ch, w):
+                d = f[cells[ch, w]]
+                return np.empty(0) if d.attrs.get("MATLAB_empty", 0) else np.asarray(d, dtype=np.float64).ravel()
+            return [[cell(ch, w) for ch in range(cells.shape[0])] for w in range(cells.shape[1])], t_s
+    m = io.loadmat(path, variable_names=["spikes", "t_s"], squeeze_me=True)
+    sp = m["spikes"]  # (well, channel)
+    return [[np.atleast_1d(np.asarray(sp[w, ch], dtype=np.float64)) for ch in range(sp.shape[1])]
+            for w in range(sp.shape[0])], np.asarray(m["t_s"], dtype=np.float64).ravel()
+
+
 def convert_file(path: Path, out_dir: Path) -> list[dict]:
     date = dt.datetime.strptime(re.search(r"LFP_Sp_(\d{6})", path.name).group(1), "%y%m%d").date()
-    m = io.loadmat(path, variable_names=["spikes", "t_s"], squeeze_me=True)
-    t_s = np.asarray(m["t_s"], dtype=np.float64).ravel()
+    spikes_by_well, t_s = read_mat(path)
     duration = len(t_s) / FS
     rid, rows = recording_id(date), []
     for w in WELLS:
         subject, session = f"trujillo_well{w + 1:02d}", f"{rid}_well{w + 1:02d}"
-        spikes = [spike_seconds(m["spikes"][w, ch], t_s) for ch in range(GRID * GRID)]
+        spikes = [spike_seconds(spikes_by_well[w][ch], t_s) for ch in range(GRID * GRID)]
         rec = SpikeRecording(spikes, duration, RecordingMeta(
             "trujillo2019", subject, session, species="Homo sapiens", source_kind="threshold_detected",
             source_file=None, fs_original=FS, extra={"threshold_k": THRESHOLD_K}), grid_positions())
