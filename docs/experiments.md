@@ -250,6 +250,23 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
     the same as the data, so the published KS4 numbers probably include them. All 6 are on one plate (MEA31).
   - MELAS heteroplasmy: MELAS1 66%, MELAS2 80%, MELAS3 70%. Nothing in the papers predicts MELAS3 looking
     Kleefstra-like.
+- **Accuracy ideas** (`docs/review/accuracy_ideas.md`; code reading and descriptive checks on development data, no
+  model fitted):
+  - **Where KCL pair errors are:** of 864 development pairs, activity rose in 557 (networks right 0.94-0.96), tied
+    in 114 (110 have no spikes in either recording: always 0.5, so no method can exceed 0.936), and fell in 193
+    (right only 0.42-0.45; 57% of the remaining errors, 41% of them from 3 plate-days). Realistic KCL gains are
+    within the development error bar.
+  - **Mossink: `log_network_bursts` (`src/data/kcl.py`, 100 ms bins on >= 25% of active electrodes) counts mostly
+    chance coincidences** in these busy cultures: 11.5 / 7.2 / 9.3 per minute for control / KS / MELAS against
+    the paper's 3.18 / 1.54 / 0.29, and on shuffled trains MELAS gets the same count. The literature's measures
+    (spikes outside bursts, burst duration, network bursts from ISI-based detection) are the most promising
+    change for Kleefstra vs MELAS; suggested after seeing the final-test swap, so any test is exploratory.
+  - **Fine-tuning ran with dropout off:** `finetune_kcl.train_fold` never calls `model.train()`, and
+    `load_encoder` returns the encoder in eval mode, so pretrained runs that fine-tuned the encoder (full and
+    gentle) trained without its dropout, while scratch encoders had 0.1. Frozen runs (the main ones) are as
+    intended. A setting difference between configurations, not a leak; not re-run.
+  - The encoder floors each electrode's rate input at 0.1 Hz, and 88.9% of KCL electrode recordings are below
+    it, so the network can't see differences between very quiet electrodes.
 - **New data for a fresh test** (`dataset_search.md`): Trujillo et al. 2019 cortical organoids (UCSD, Zenodo,
   Axion, the same 8 wells recorded weekly about 37 times) is the best fit for age; MEA-NAP NGN2 neurons
   (Harvard Dataverse, 15 wells x 4 ages) second. No open dataset has enough patient lines for another disease test.
