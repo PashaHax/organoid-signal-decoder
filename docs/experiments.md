@@ -353,3 +353,21 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
     (KS3 with Control9, MELAS1 with Control2, MELAS2 with Control4 held out together; from the literature notes).
   - **Expectation:** a visible gain only if KS3 or MELAS2, which every method gets wrong, flips; with 3 Kleefstra and
     2 MELAS development lines, anything smaller is noise. Configurations for this task: 4 tried so far, +1 (9 + 5).
+- 2026-11-23, **results** (CPU, a few minutes; log `data/processed/mossink/burst_features_dev.log`, results
+  `data/processed/mossink/results_bursts/burst_features_dev.json`; 332 development wells, 14 lines).
+  - **The new detector measures real network bursts:** median network bursts per minute 2.30 / 1.60 / 0.00 (control /
+    Kleefstra / MELAS) on the real wells vs 0.00 for every class on shifted trains, close to the paper's 3.18 / 1.54 /
+    0.29 (the old feature gave 11.5 / 7.2 / 9.3, mostly chance). **The measures move as the literature says:**
+    Kleefstra electrode bursts are longer than control (median 1.37 vs 0.85 s) and MELAS shorter (0.59 s); the share
+    of spikes outside network bursts is lower in Kleefstra (10.6% vs 15.7%) and 100% in most MELAS wells (no network
+    bursts at all).
+  - **Primary comparison: no gain.** 9 + 5 features 0.639 vs the 9 features 0.646 balanced accuracy, minus the bar
+    -0.007 [-0.112, +0.089]. Secondary: 10 vs 8 lines right; the 5 burst measures alone 0.680 (+0.034 [-0.125,
+    +0.226], 11 of 14 lines), not a gain by the rule. Leave-one-donor-out gives the same picture (bar 0.642, 9 + 5
+    0.645, 5 alone 0.681), so training on a tested line's own donor wasn't changing the development scores.
+  - **What it shows:** in development, Kleefstra vs MELAS among disease wells was already mostly right with the 9
+    features (0.918 of disease wells get the right disease over the other); the lines that fail, **KS3 and MELAS2, are
+    called control** by every feature set, old and new. So the development failures are "patient looks like a
+    control", not "Kleefstra looks like MELAS", and the burst measures don't fix them. The final test's swap (KS4,
+    MELAS3) can't be re-checked without reusing the reserved lines.
+  - **Count:** 1 configuration added for this task (9 + 5); 5 in total. Not adopted: the 9 features stay the bar.
