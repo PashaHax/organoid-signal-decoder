@@ -323,3 +323,33 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
     3,003,125, consistent with the timestamps.
   - **Compute:** the training is the 001872 run's (no encoder cache, about 1.5-2 h on the GPU); Guri is asked
     before the GPU is used.
+
+## Mossink: burst measures from the literature (exploratory, plan 2026-11-23)
+
+- 2026-11-23, **planned before running** (Guri's OK: "Disease burst features"; idea from `docs/review/accuracy_ideas.md`
+  M1 and `kleefstra_melas_notes.md`). **Exploratory and disclosed as such:** suggested *after* seeing the final test
+  swap KS4 and MELAS3, and judged on development lines only; the reserved lines are not scored again.
+  Code: `src/analysis/bursts.py`, `scripts/mossink_burst_features.py`.
+  - **Why:** our `log_network_bursts` counts chance coincidences in these cultures (review), and the measures that move
+    in opposite directions in Kleefstra and MELAS (burst duration; share of spikes outside network bursts) aren't in
+    the 9 features.
+  - **Detector, fixed now:** single-electrode bursts by **MaxInterval** (Cotterill et al. 2016 defaults: a burst starts
+    with an ISI <= 170 ms, continues while ISIs <= 300 ms, at least 3 spikes, at least 10 ms long; bursts less than
+    200 ms apart are merged), on active electrodes (>= 5 spikes per minute). **Network burst:** the electrode bursts
+    are merged where they overlap in time, and a merged event counts if **more than 80% of active electrodes** have a
+    burst in it (Frega et al. 2019's rule); needs >= 3 active electrodes.
+  - **5 new features:** percentage of spikes outside network bursts (PRS), mean electrode burst duration, network
+    bursts per minute, mean network burst duration, and the coefficient of variation of the intervals between network
+    bursts (no value if fewer than 3 network bursts; the median is imputed, as for the other features).
+  - **Detector check, reported whatever it shows:** network bursts per minute on the real wells vs the same wells with
+    each electrode's train circularly shifted by a random amount (real synchrony destroyed), per class. A detector
+    that counts as many bursts on shifted trains is measuring chance.
+  - **Primary comparison (one, fixed now):** logistic regression (same settings as the bar) on **9 + 5 features** vs
+    the **9 features**, leave-one-line-out over the 14 development lines, on the same wells (332: duplicates and
+    near-duplicates dropped, so the bar is re-run on them; deterministic). Gain if balanced accuracy minus the bar
+    has a 95% interval above 0 from resampling lines within class (10,000 draws, seed 0).
+  - **Secondary (reported, never used to choose):** lines right, control-vs-disease AUC, Kleefstra-vs-MELAS accuracy
+    among disease wells, per-line calls, the 5 features alone, and both feature sets under **leave-one-donor-out**
+    (KS3 with Control9, MELAS1 with Control2, MELAS2 with Control4 held out together; from the literature notes).
+  - **Expectation:** a visible gain only if KS3 or MELAS2, which every method gets wrong, flips; with 3 Kleefstra and
+    2 MELAS development lines, anything smaller is noise. Configurations for this task: 4 tried so far, +1 (9 + 5).
