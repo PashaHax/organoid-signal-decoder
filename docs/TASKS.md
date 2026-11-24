@@ -21,7 +21,7 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 - **Disease classification (Mossink et al. 2021, 2026-11-18):** on donor lines never seen in training, patient lines are told apart from controls (AUC 0.69-0.73 over 14 development lines; 0.92-0.96 on the 3 reserved lines, only one of them a control), but Kleefstra syndrome and MELAS are not (the final test swaps them). Figure: `docs/figures/mossink_disease.png`.
 - **Responses to stimulation (DANDI:001336, 2026-11-18):** the app's `/analyze` now reports how an organoid responded to each pulse. Counting spikes is enough to detect the response; the network adds nothing. Figure: `docs/figures/stimulation.png`.
 - **Review (2026-11-23, `docs/review/`):** no data leakage changes a result; 20 small document errors fixed; two Mossink data quirks found (half of KS4 grown without BDNF; 2 more duplicated wells). Summary: `docs/experiments.md`, "Review, 2026-11-23". Worth reading before writing tasks 25 and 26.
-- **New-lab test in progress:** Trujillo et al. 2019 cortical organoids (another lab, same Axion hardware, 8 wells x 39 weekly recordings). Plan written before opening the data: `docs/experiments.md`, 2026-11-23.
+- **New-lab test (Trujillo et al. 2019, run once 2026-11-24):** the feature models transfer to this lab (which is older: 0.89), the network alone reverses (0.25). Details: `docs/experiments.md`, 2026-11-24.
 - **Next:** the web app (task 5, and Guri's API work), the report and the presentation.
 
 ---

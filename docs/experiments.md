@@ -371,3 +371,28 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
     control", not "Kleefstra looks like MELAS", and the burst measures don't fix them. The final test's swap (KS4,
     MELAS3) can't be re-checked without reusing the reserved lines.
   - **Count:** 1 configuration added for this task (9 + 5); 5 in total. Not adopted: the 9 features stay the bar.
+- 2026-11-24, **results** (each method run once; RTX 4070, 51 min, max 82 C, no thermal pauses; scores committed
+  before reading ages, 15c6685; log `data/processed/trujillo_score.log`, `trujillo_evaluate.log`; results
+  `docs/new_lab_trujillo_results.json`). 312 recordings, 8 wells, 5,784 pairs at least 7 days apart; every
+  recording has >= 12 active electrodes, so the "active" secondary equals the headline.
+  - **The features transfer; the networks reverse.** Pair accuracy [95% interval from resampling wells]:
+    rule "more spikes = older" **0.903** [0.879, 0.927]; logistic regression (bar) **0.893** [0.875, 0.910];
+    variant 19 (network + features) **0.888** [0.871, 0.905]; age model **0.350** [0.275, 0.451]; variant 18 (network)
+    **0.253** [0.207, 0.304]; variant 18 on all 64 electrodes 0.276 [0.230, 0.327]. A, B and E transfer; C and D
+    order this lab's organoids **backwards**, in every well (variant 18: 0.16-0.38 per well; the bar 0.85-0.93).
+  - **No network beats the bar.** Variant 19 minus logistic regression -0.005 [-0.009, -0.001] (seeds -0.007, -0.002,
+    -0.007): slightly *below* the bar; its feature term carries it, and its network term pulls the wrong way.
+    The rule edges the bar (+0.010 [-0.017, +0.035], not significant).
+  - **By age gap:** 7-27 days (KCL's range) 0.684-0.704 for A, B, E (KCL batch 3: 0.636-0.690); 28-90 days 0.875-0.909;
+    over 90 days 0.988-0.995. Variant 18: 0.42, 0.28, 0.15: the further apart, the more surely wrong.
+  - **Confidence:** feature models are trustworthy here: on their most confident 30% of pairs logistic regression is
+    right 0.996 and variant 19 0.994; ECE 0.089 and 0.079-0.084. Variant 18 is confidently wrong (most confident 30%:
+    0.16-0.23; ECE 0.45-0.52).
+  - **Reading it with DANDI:001872:** in both other labs the network's own age signal fails, reversing strongly here
+    (0.25) and weakly there (0.42); in this lab activity rises with age, as in KCL, so the activity features transfer,
+    while in 001872 it falls after day 57 and they reverse too. **What carries across labs is "activity rises with
+    age" while it holds; what the network learned on KCL beyond that doesn't carry.** Why the network reverses isn't
+    known (not analysed; candidates: recording length 240 vs 300 s, 400 vs 350 um electrode spacing, 5.5 vs 6 SD
+    threshold, organoids months older than KCL's cultures).
+  - **For the app:** order recordings with the 9-feature model (or variant 19), never the network alone, and say
+    that it assumes activity is still rising.
