@@ -1,4 +1,4 @@
-"""Report figures for the final tests (KCL batch 3 and DANDI:001872). Static PNGs, light background.
+"""Report figures for the final tests (KCL batch 3, DANDI:001872, Trujillo et al. 2019). Static PNGs, light background.
 
 Reads the saved results: data/processed/kcl/results/ (local, gitignored; also in final_results.zip)
 and docs/cross_lab_results.json (committed). Development numbers for the paired task were run on
@@ -81,35 +81,41 @@ def chance_line(ax, x: float, label: str, vertical: bool) -> None:
         ax.text(1.0, x, f" {label}", transform=ax.get_yaxis_transform(), color=MUTED, fontsize=8.5, va="center")
 
 
-def fig_pairs_overview(cross: dict) -> None:
-    """Pair accuracy of the three paired methods in the three test settings."""
+def fig_pairs_overview(cross: dict, tru: dict) -> None:
+    """Pair accuracy of the three paired methods in the four test settings."""
     methods = [("logreg", "Logistic regression (9 feature differences)", LOGREG),
                ("net", "Variant 18: network", V18),
                ("net_features", "Variant 19: network + features (main model)", V19)]
     final = {"logreg": load("pairs_logreg_final_seed0.json")["pair_accuracy"],
              "net": mean_over_seeds("pairs_net_enc_multi_exclfold_final_seed*.json", "pair_accuracy"),
              "net_features": mean_over_seeds("pairs_net_features_enc_multi_exclfold_final_seed*.json", "pair_accuracy")}
-    fig, ax = plt.subplots(figsize=(8.6, 4.8))
-    xs = np.arange(3)
+    fig, ax = plt.subplots(figsize=(9.6, 5.0))
+    xs = np.arange(4)
     for i, (key, label, color) in enumerate(methods):
         off = (i - 1) * 0.2
-        ys = [DEV_PAIRS[key], final[key], cross[key]["pair_accuracy"]]
-        ax.plot(xs + off, ys, color=color, linewidth=1.2, alpha=0.35, zorder=2)
+        ys = [DEV_PAIRS[key], final[key], cross[key]["pair_accuracy"], tru[key]["pair_accuracy"]]
+        ax.plot(xs[:2] + off, ys[:2], color=color, linewidth=1.2, alpha=0.35, zorder=2)  # same lab only
         ax.scatter(xs + off, ys, s=64, color=color, edgecolor=SURFACE, linewidth=1.5, zorder=4, label=label)
-        lo, hi = cross[key]["ci95"]
-        ax.plot([2 + off] * 2, [lo, hi], color=color, linewidth=2, solid_capstyle="round", zorder=3)
-    for x, y in zip(xs[:2] + 0.2, [DEV_PAIRS["net_features"], final["net_features"]]):
+        for x, res in ((2, cross), (3, tru)):  # the other labs: 95% intervals
+            lo, hi = res[key]["ci95"]
+            ax.plot([x + off] * 2, [lo, hi], color=color, linewidth=2, solid_capstyle="round", zorder=3)
+    v19 = [DEV_PAIRS["net_features"], final["net_features"], cross["net_features"]["pair_accuracy"],
+           tru["net_features"]["pair_accuracy"]]
+    ax.axvline(1.5, color=GRID, linewidth=1, zorder=1)  # KCL | other labs
+    for x, y in zip(xs + 0.2, v19):
         ax.annotate(f"{y:.3f}", (x, y), xytext=(7, 0), textcoords="offset points", va="center", fontsize=9, color=INK)
-    ax.annotate(f"{cross['net_features']['pair_accuracy']:.3f}", (2.2, cross["net_features"]["pair_accuracy"]),
-                xytext=(7, 0), textcoords="offset points", va="center", fontsize=9, color=INK)
+    ax.annotate(f"{tru['net']['pair_accuracy']:.3f}", (3, tru["net"]["pair_accuracy"]), xytext=(9, 0),
+                textcoords="offset points", va="center", fontsize=9, color=INK)
     chance_line(ax, 0.5, "chance", vertical=False)
-    ax.set_xticks(xs, ["Development\nKCL batches 1-2", "Final test\nKCL batch 3", "Another lab\nDANDI:001872"])
-    ax.set_ylim(0.25, 0.85)
+    ax.set_xticks(xs, ["Development\nKCL batches 1-2", "Final test\nKCL batch 3", "Another lab\nDANDI:001872",
+                       "Another lab\nTrujillo et al. 2019"])
+    ax.set_ylim(0.15, 1.0)
     ax.set_ylabel("Pair accuracy (which recording is older)")
     ax.grid(axis="x", visible=False)
     ax.legend(loc="lower left", fontsize=9)
     title(fig, ax, "Which of two recordings is older?",
-          "Each test is on data the models never trained on. Bars on DANDI:001872: 95% interval from resampling organoids.")
+          "Each test is on data the models never trained on. Bars on the other labs: 95% interval from resampling "
+          "organoids (001872) or wells (Trujillo).")
     finish(fig, "pairs_overview.png")
 
 
@@ -236,6 +242,96 @@ def fig_confidence() -> None:
     finish(fig, "confidence_batch3.png")
 
 
+def fig_new_lab(tru: dict) -> None:
+    """Trujillo et al. 2019: pair accuracy (all 5,784 pairs, 95% CI) and pairs 7-27 days apart, every method."""
+    rows = [("Logistic regression (bar)", "logreg", LOGREG),
+            ('Rule: "more spikes per second = older"', "rule_more_spikes", RULE),
+            ("Variant 19: network + features", "net_features", V19),
+            ("Age model (whole-well, single recording)", "age_model", WHOLE_WELL),
+            ("Variant 18: network", "net", V18),
+            ("Variant 18, all 64 electrodes (secondary)", "net_all_electrodes", V18)]
+    near = "7-27 days (KCL's range)"
+    fig, ax = plt.subplots(figsize=(8.6, 4.9))
+    ys = np.array([6, 5, 4, 3, 2, 0.4])
+    for y, (label, key, color) in zip(ys, rows):
+        r = tru[key]
+        lo, hi = r["ci95"]
+        ax.plot([lo, hi], [y, y], color=color, linewidth=2.2, solid_capstyle="round", zorder=2)
+        ax.scatter([r["pair_accuracy"]], [y], s=64, color=color, edgecolor=SURFACE, linewidth=1.5, zorder=4)
+        ax.scatter([r["by_gap"][near]], [y - 0.28], s=46, marker="D", facecolor=SURFACE, edgecolor=color,
+                   linewidth=1.6, zorder=4)
+        ax.text(1.02, y, f"{r['pair_accuracy']:.3f}", va="center", fontsize=9, color=INK)
+        ax.text(1.13, y - 0.28, f"{r['by_gap'][near]:.3f}", va="center", fontsize=9, color=INK2)
+    ax.text(1.02, 6.55, "all pairs", fontsize=8.5, color=INK2, va="bottom")
+    ax.text(1.13, 6.55, "7-27 days", fontsize=8.5, color=INK2, va="bottom")
+    ax.axhline(1.2, color=GRID, linewidth=1)
+    chance_line(ax, 0.5, "chance", vertical=True)
+    ax.scatter([], [], s=64, color=INK2, label="All 5,784 pairs at least a week apart (dot) with 95% interval (line)")
+    ax.scatter([], [], s=46, marker="D", facecolor=SURFACE, edgecolor=INK2, linewidth=1.6,
+               label="Pairs 7-27 days apart (the age gaps KCL has)")
+    ax.set_yticks(ys - 0.14, [r[0] for r in rows])
+    ax.set_xlim(0.1, 1.21)
+    ax.set_ylim(-0.3, 6.9)
+    ax.set_xlabel("Pair accuracy: which recording of the same well is older (8 wells, 39 dates over 228 days)")
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
+    bottom_legend(fig, ax)
+    title(fig, ax, "New lab (Trujillo et al. 2019): the features transfer, the network reverses",
+          "Trained only on KCL batches 1-2; plan fixed before the data was opened. Here activity rises with age, as in KCL.")
+    finish(fig, "new_lab_trujillo.png", bottom=0.07)
+
+
+def fig_confidence_across_labs(tru: dict) -> None:
+    """Accuracy on the most confident share of pairs: KCL batch 3, Trujillo, DANDI:001872 (networks: mean of seeds)."""
+    shares = ["1.0", "0.9", "0.7", "0.5", "0.3"]
+    xs = [100 * float(c) for c in shares]
+    kcl = json.loads((RESULTS / "eval_report_final.json").read_text())["confidence"]
+    cl = json.loads(Path("docs/review/posthoc.json").read_text())["cross_lab_001872_confidence"]
+
+    def seed_mean(res: dict, base: str) -> tuple[list[float], float]:
+        runs = [res[f"{base}_seed{s}"] for s in (0, 1, 2)]
+        return ([float(np.mean([r["accuracy_by_coverage"][c] for r in runs])) for c in shares],
+                float(np.mean([r["ece"] for r in runs])))
+
+    def kcl_line(key: str) -> tuple[list[float], float]:
+        return [kcl[key]["coverage"][c] for c in shares], kcl[key]["ece"]
+
+    def cl_line(key: str) -> tuple[list[float], float]:
+        return [cl[key]["accuracy_by_coverage"][c] for c in shares], cl[key]["ece"]
+
+    panels = [
+        ("KCL batch 3 (same lab)", {"logreg": kcl_line("logistic regression"), "net": kcl_line("variant 18"),
+                                    "net_features": kcl_line("variant 19")}),
+        ("Trujillo et al. 2019", {"logreg": ([tru["logreg"]["accuracy_by_coverage"][c] for c in shares], tru["logreg"]["ece"]),
+                                  "net": seed_mean(tru, "net"), "net_features": seed_mean(tru, "net_features")}),
+        ("DANDI:001872", {"logreg": cl_line("logreg"), "net": cl_line("net_mean"), "net_features": cl_line("net_features_mean")}),
+    ]
+    methods = [("logreg", "Logistic regression", "LR", LOGREG, "s", 70), ("net", "Variant 18: network", "V18", V18, "o", 40),
+               ("net_features", "Variant 19: network + features", "V19", V19, "^", 40)]
+    fig, axes = plt.subplots(1, 3, figsize=(10.4, 4.6), sharey=True)
+    for ax, (name, data) in zip(axes, panels):
+        for z, (key, label, _, color, marker, size) in enumerate(methods):
+            ys, _ = data[key]
+            ax.plot(xs, ys, color=color, linewidth=3.2 if key == "logreg" else 2, zorder=2 + z)
+            ax.scatter(xs, ys, s=size, marker=marker, color=color, edgecolor=SURFACE, linewidth=1.2, zorder=5 + z,
+                       label=label)
+        ax.axhline(0.5, color=MUTED, linewidth=1.2, linestyle=(0, (4, 3)), zorder=1)
+        ax.set_xlim(108, 22)  # reversed: everything answered on the left
+        ax.set_xticks(xs, [f"{x:.0f}%" for x in xs], fontsize=8.5)
+        ax.set_ylim(0.0, 1.03)
+        ax.set_title(name, fontsize=10.5, color=INK, loc="left")
+        ece = "   ".join(f"{short} {data[key][1]:.2f}" for key, _, short, *_ in methods)
+        ax.text(0.03, 0.03, f"ECE: {ece}", transform=ax.transAxes, fontsize=8, color=INK2)
+    axes[0].set_ylabel("Pair accuracy")
+    axes[1].set_xlabel("Share of pairs answered (each model answers only its most confident pairs; dashed: chance)")
+    bottom_legend(fig, axes[0])
+    axes[1].text(60, 0.80, "logistic regression and variant 19 overlap", ha="center", fontsize=8, color=INK2)
+    title(fig, axes[0], "Can the models' confidence be trusted in another lab?",
+          "KCL and Trujillo: the most confident answers are the most reliable. DANDI:001872: they are the most wrong. "
+          "Variant 18 alone is confidently wrong in both other labs.")
+    finish(fig, "confidence_across_labs.png", bottom=0.08)
+
+
 MOSSINK = Path("data/processed/mossink/results")
 
 
@@ -321,13 +417,16 @@ def main() -> None:
     needed = ["logreg", "rule_more_spikes", "age_model", "net", "net_features", "net_all_electrodes"]
     missing = [k for k in needed if k not in cross_all]
     assert not missing, f"cross_lab_results.json lacks {missing}"
-    fig_pairs_overview(cross_all)
+    tru = json.loads(Path("docs/new_lab_trujillo_results.json").read_text())["results"]
+    fig_pairs_overview(cross_all, tru)
     fig_batch3_vs_bar()
     fig_cross_lab(cross_all)
     fig_age_dev_vs_final()
     fig_confidence()
     fig_mossink()
     fig_stimulation()
+    fig_new_lab(tru)
+    fig_confidence_across_labs(tru)
     print("wrote", ", ".join(sorted(p.name for p in OUT.glob("*.png"))))
 
 

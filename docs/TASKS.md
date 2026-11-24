@@ -78,7 +78,7 @@ The API already accepts requests from `http://localhost:5173` (the Vite dev serv
 
 **Time:** 2-3 hours · **Coding:** run one command
 
-**Status (2026-11-18):** open. DANDI:001872 has been used as the final cross-lab test, so a second cross-lab test needs a fresh dataset. Already checked, don't repeat: DANDI:001374, 001850 (see `data/datasets.md`), and a commercial lab's whole-life recordings (they cover cultures declining, not maturing).
+**Status (2026-11-24):** partly done. A dataset search (`docs/review/dataset_search.md`, 18 candidates checked) found Trujillo et al. 2019, now used as the second cross-lab test. What's left: confirm the details of the next best candidates in that file (MEA-NAP NGN2 neurons on Harvard Dataverse, DeePhys on Zenodo, the Milan organoid stimulation set) and record them below. DANDI:001872 has been used as the final cross-lab test. Already checked, don't repeat: DANDI:001374, 001850 (see `data/datasets.md`), and a commercial lab's whole-life recordings (they cover cultures declining, not maturing).
 
 Look into public datasets we haven't checked yet and record what's in them, most of all for a **second cross-lab age test**: the same cultures recorded at several ages.
 
@@ -122,11 +122,11 @@ Sections:
 - **Intended use:** research only; given two recordings of the same culture, which one is older
 - **Not intended for:** clinical use; single recordings; other labs' recordings without checking first
 - **Training data:** KCL batches 1-2; pretraining on DANDI:001603, Mossink et al. 2021 and KCL
-- **Evaluation:** development, KCL batch 3 and DANDI:001872, with the numbers and 95% intervals
-- **Limitations:** doesn't transfer to another lab; silent recordings; the KOLF line is near chance on batch 3; its confidence is less reliable on new data
+- **Evaluation:** development, KCL batch 3, DANDI:001872 and Trujillo et al. 2019, with the numbers and 95% intervals (`docs/figures/pairs_overview.png`)
+- **Limitations:** works in another lab only while activity rises with age (Trujillo 0.888; DANDI:001872, where activity falls, below chance); the network part alone orders other labs' organoids backwards, so the model leans on its 9 features; silent recordings; the KOLF line is near chance on batch 3; confidence is trustworthy in KCL and Trujillo but confidently wrong in DANDI:001872 (`docs/figures/confidence_across_labs.png`)
 - **How to cite the datasets** (from task 18)
 
-**Read first:** `docs/experiments.md` (2026-10-22 notes), `docs/cross_lab_test.md`, `docs/figures/README.md`
+**Read first:** `docs/experiments.md` (2026-10-22 notes, "Review, 2026-11-23" and the Trujillo results, 2026-11-24), `docs/cross_lab_test.md`, `docs/figures/README.md`
 **Files:** `docs/model_card.md`
 **Done when:** every section is filled in, every number names its source (file and date of the note), and Guri has reviewed it.
 
@@ -168,7 +168,9 @@ Describe in plain words:
 - the 9 activity features
 - the models: the logistic regression baseline, the window encoder, the whole-well model, the paired model, and pretraining
 - the evaluation design: leave-one-batch-out, KCL batch 3 kept back and used once, the cross-lab rules fixed before running, every experiment written down before it ran
-- the disease task: leave-one-line-out, three lines kept back for one final test (`docs/experiments.md`, 2026-11-18)
+- the disease task: leave-one-line-out, three lines kept back for one final test (`docs/experiments.md`, 2026-11-18); say that 5 of the 7 patient lines have a same-person control clone (`docs/review/kleefstra_melas_notes.md`) and that 6 of KS4's wells were grown without BDNF
+- the second cross-lab test on Trujillo et al. 2019 (plan 2026-11-23: sub-grids, 240 s recordings, scores committed before ages were read)
+- the checks after the final tests: leakage audit and numbers check (`docs/review/`)
 
 Include one diagram of the pipeline (a mermaid block renders on GitHub).
 
@@ -213,7 +215,7 @@ The wording matters as much as the layout: plain language about what the model c
 Reproduce three development results on your own computer, so the report can say someone other than the author reproduced them:
 1. `python scripts/kcl_baseline.py` should give **0.429** exact day for logistic regression on our features
 2. `python -m src.training.pairs_kcl --methods logreg` should give pair accuracy **0.775**
-3. `python -m src.training.mossink_disease --methods logreg` should give balanced accuracy **0.644**
+3. `python -m src.training.mossink_disease --methods logreg` should give balanced accuracy **0.646** (since 2026-11-23 the code also drops 4 near-duplicate wells; the 0.644 in the log was computed with them)
 
 Ask Guri for the processed-data bundle and follow "Training on another machine" in `NOTES.md`. **Never use `--final-test`, and don't run anything on DANDI:001872.**
 
@@ -231,6 +233,7 @@ A second cross-lab test needs the same cultures recorded at several known ages, 
 1. Search for papers with repeated MEA recordings of brain organoids or stem-cell-derived neurons at several ages (Google Scholar or PubMed: "organoid MEA longitudinal", "neuronal maturation multi-electrode array", "days in vitro MEA development").
 2. For each lab, note the paper, the corresponding author, what they recorded (cultures, ages, number of recordings, hardware) and whether the data is already public.
 3. Adapt the template in `docs/data_request.md` for each lab.
+   Leads already found (`docs/review/dataset_search.md`, `docs/review/kleefstra_melas_notes.md`): Frega et al. 2019 (Kleefstra lines, data on request), the schizophrenia/bipolar organoid study in APL Bioengineering 2025, van Hugte et al. 2023 (SCN1A lines), Deneault et al. 2019 (Ngn2 neurons from 53 autism-cohort lines).
 4. **Send nothing yourself:** Guri sends the requests, so no lab gets several emails from us. If a lab offers data that is confidential or costs money, tell Guri before accepting.
 
 **Files:** `docs/data_outreach.md` (one row per lab: paper, contact, what they have, status)
@@ -247,10 +250,11 @@ Write the results section in plain words, using the figures in `docs/figures/` a
 - **Final test on KCL batch 3:** the main model against the baseline, with intervals
 - **Single-recording age** on batch 3
 - **Another lab (DANDI:001872):** nothing transfers, and why ("more spikes = older" reverses after day 57)
-- **Disease classification:** development vs final test, and why the two diseases get swapped (`docs/experiments.md`, 2026-11-18)
+- **A second lab (Trujillo et al. 2019, 2026-11-24):** the features transfer (0.89), the network alone reverses (0.25); and confidence across labs (`new_lab_trujillo.png`, `confidence_across_labs.png`)
+- **Disease classification:** development vs final test, and why the two diseases get swapped (`docs/experiments.md`, 2026-11-18); the post-hoc check without the noBDNF wells and the burst-measure experiment (exploratory, "Mossink: burst measures")
 - **Responses to stimulation:** what the app reports, and the benchmark (spike count vs network)
 
-**Read first:** `docs/experiments.md` (2026-10-22 notes), `docs/eval_report.md`
+**Read first:** `docs/experiments.md` (2026-10-22 notes, "Review, 2026-11-23", the Trujillo results), `docs/eval_report.md`
 **Files:** `docs/report/3_results.md`
 **Done when:** a complete draft, every number with its source, and Guri has checked it.
 
@@ -261,10 +265,11 @@ Write the results section in plain words, using the figures in `docs/figures/` a
 **Time:** 3-5 hours · **Coding:** none
 
 What the results mean and what they don't:
-- why a model can work on a new batch from the same lab but not on another lab (protocol, hardware, culture age, activity rising vs falling)
+- why a model can work on a new batch from the same lab but not on another lab (protocol, hardware, culture age, activity rising vs falling): with Trujillo, what carries across labs is "activity rises with age" while it holds, and the network's own signal reverses in both other labs
 - silent recordings, which limit every method
 - batch and cell-line effects (the KOLF line was near chance on batch 3)
-- for the disease task: the KS lines were recorded on their own plates, so plate effects may mix with disease effects
+- for the disease task: the KS lines were recorded on their own plates, so plate effects may mix with disease effects; same-person control clones and the undocumented noBDNF wells; in development the failing lines look like controls rather than the other disease (`docs/review/kleefstra_melas_notes.md`, burst-measure results)
+- what the review found and how it was handled (`docs/experiments.md`, "Review, 2026-11-23"): no leak changes a result; the reported success rule was the conservative one
 - what a lab would need to provide for the model to be useful to them (task 24)
 - how we kept results honest: plans written before running, every result logged, final tests run once, every configuration counted
 
@@ -294,6 +299,7 @@ Guri is building an app feature that detects and measures how organoids respond 
 
 For the disease task, read Mossink et al. 2021 (and any follow-up papers) and list every difference they report between patient lines and control lines: which measure (firing rate, network burst rate, burst duration, synchrony, ...), which direction, and for which disease. Also note anything they say about which wells or lines they left out, and about the Control 2 / MELAS 1 lines (9 of their wells appear under both).
 
+**Start from:** `docs/review/kleefstra_melas_notes.md` (a first pass with sources, 2026-11-23): check each claim against its source and fill the gaps; don't copy it unchecked.
 **Files:** `docs/disease_background.md`
 **Done when:** a table of the reported differences, each with the figure or table it comes from.
 
