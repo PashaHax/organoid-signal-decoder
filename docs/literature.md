@@ -1,5 +1,4 @@
 # Literature Notes
----
 Notes on each paper
 ---
 
