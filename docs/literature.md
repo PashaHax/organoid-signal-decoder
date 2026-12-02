@@ -1,5 +1,6 @@
-# Senior Project Literature Notes
-
+# Literature Notes
+---
+Notes on each paper
 ---
 
 ## 1. Electrophysiological development and functional plasticity in dissociated human cerebral organoids across multiple cell lines
