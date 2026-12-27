@@ -307,5 +307,51 @@
    "variant 19 seed 1": 0.56,
    "variant 19 seed 2": 0.611
   }
+ },
+ "activity_range": {
+  "kcl_training_spikes_per_s": {
+   "median": 0.19,
+   "max": 15.7
+  },
+  "trujillo_spikes_per_s_per_piece": {
+   "median": 87.6,
+   "share_above_kcl_max": 0.891
+  },
+  "trujillo_pairs_by_range": {
+   "both inside": {
+    "n_pairs": 98,
+    "net": 0.867,
+    "age_model": 0.653,
+    "net_features": 0.878,
+    "logreg": 0.878,
+    "rule_more_spikes": 0.867
+   },
+   "one above": {
+    "n_pairs": 1065,
+    "net": 0.56,
+    "age_model": 0.735,
+    "net_features": 0.977,
+    "logreg": 0.973,
+    "rule_more_spikes": 0.979
+   },
+   "both above": {
+    "n_pairs": 4621,
+    "net": 0.169,
+    "age_model": 0.255,
+    "net_features": 0.867,
+    "logreg": 0.875,
+    "rule_more_spikes": 0.886
+   }
+  },
+  "rule_more_spikes_on_kcl": {
+   "development": {
+    "pair_accuracy": 0.711,
+    "n_pairs": 864
+   },
+   "batch 3": {
+    "pair_accuracy": 0.499,
+    "n_pairs": 360
+   }
+  }
  }
 }

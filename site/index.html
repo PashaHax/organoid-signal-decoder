@@ -144,9 +144,9 @@ footer::before{content:"";display:block;width:60px;height:5px;border-radius:999p
 <section id="results"><div class="wrap split">
   <div>
     <span class="eyebrow">Final results</span>
-    <h2>Best on an unseen batch, but not in another lab</h2>
+    <h2>Best on an unseen batch, mixed in other labs</h2>
     <p class="lead">Final test on KCL batch 3, which no model saw during development and which was scored once: which of two recordings of the same well is older? Random guessing scores 0.5. Our main model beats the activity-feature baseline in all three training runs.</p>
-    <div class="note"><strong style="color:var(--orange)">Another lab is a different story:</strong> on organoids from a different lab (DANDI:001872, days 52–75), no method reliably does better than chance (main methods 0.39–0.47). Activity there falls after day 57, so "more spikes = older" reverses. We report it as a finding.</div>
+    <div class="note"><strong style="color:var(--orange)">Another lab is a different story:</strong> on organoids from a different lab (DANDI:001872, days 52–75), no method reliably does better than chance (main methods 0.39–0.47). Activity there falls after day 57, so "more spikes = older" reverses. In a second lab (Trujillo et al. 2019), where activity keeps rising with age, our main model gets 0.89, level with the baseline. We report both as findings.</div>
   </div>
   <div class="panel">
     <div class="row"><div class="lab"><span>Network + 9 activity features (main model)</span><span>0.690</span></div><div class="track"><div class="fill top" style="width:69%"></div></div></div>

@@ -11,6 +11,7 @@ Usage (from the repo root):
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 
@@ -276,7 +277,7 @@ def fig_new_lab(tru: dict) -> None:
     ax.grid(axis="y", visible=False)
     ax.tick_params(axis="y", length=0)
     bottom_legend(fig, ax)
-    title(fig, ax, "New lab (Trujillo et al. 2019): the features transfer, the network reverses",
+    title(fig, ax, "New lab (Trujillo et al. 2019): the features transfer, the network alone doesn't",
           "Trained only on KCL batches 1-2; plan fixed before the data was opened. Here activity rises with age, as in KCL.")
     finish(fig, "new_lab_trujillo.png", bottom=0.07)
 
@@ -328,8 +329,44 @@ def fig_confidence_across_labs(tru: dict) -> None:
     axes[1].text(60, 0.80, "logistic regression and variant 19 overlap", ha="center", fontsize=8, color=INK2)
     title(fig, axes[0], "Can the models' confidence be trusted in another lab?",
           "KCL and Trujillo: the most confident answers are the most reliable. DANDI:001872: they are the most wrong. "
-          "Variant 18 alone is confidently wrong in both other labs.")
+          "The network alone (variant 18) is confidently wrong in both other labs.")
     finish(fig, "confidence_across_labs.png", bottom=0.08)
+
+
+def fig_network_range() -> None:
+    """Variant 18's score against how active a recording is: KCL batch 3 (familiar levels) and Trujillo (far busier)."""
+    with open("data/processed/spikes/manifest.csv") as fh:
+        rate = {r["session"]: float(r["n_spikes"]) / float(r["duration_s"]) for r in csv.DictReader(fh) if r["dataset"] == "kcl"}
+    runs = [load(f"pairs_net_enc_multi_exclfold_final_seed{k}.json")["per_recording"] for k in (0, 1, 2)]
+    kcl = [(rate[r[0]["session"]], np.mean([q["score"] for q in r])) for r in zip(*runs)]
+    tru = json.loads(Path("docs/new_lab_trujillo_scores.json").read_text())["recordings"].values()
+    tru = [(np.expm1(r["scores"]["rule_more_spikes"]), r["scores"]["net"]) for r in tru]
+    rng = json.loads(Path("docs/review/posthoc.json").read_text())["activity_range"]
+    top, acc = rng["kcl_training_spikes_per_s"]["max"], rng["trujillo_pairs_by_range"]
+    fig, ax = plt.subplots(figsize=(8.6, 4.9))
+    lo = 0.02  # silent recordings are drawn at the left edge
+    ax.axvspan(lo * 0.7, top, color=GRID, alpha=0.45, linewidth=0, zorder=0)
+    ax.text(top * 0.93, 0.03, "activity levels in the training data", transform=ax.get_xaxis_transform(), ha="right",
+            fontsize=8.5, color=INK2)
+    for pts, face, label in ((kcl, SURFACE, "KCL batch 3 (same lab, 264 recordings)"),
+                             (tru, V18, "Trujillo et al. 2019 (new lab, 312 recordings)")):
+        x, y = np.array(pts).T
+        ax.scatter(np.maximum(x, lo), y, s=22, facecolor=face, edgecolor=V18, linewidth=1.0, alpha=0.75, zorder=3, label=label)
+    x, y = np.array(tru).T
+    edges = np.geomspace(3, 800, 9)
+    mids = [(np.sqrt(a * b), np.median(y[(x >= a) & (x < b)])) for a, b in zip(edges, edges[1:]) if ((x >= a) & (x < b)).sum() >= 5]
+    ax.plot(*np.array(mids).T, color=INK, linewidth=2, zorder=4, label="Trujillo, median")
+    ax.set_xscale("log")
+    ax.set_xlim(lo * 0.7, 1000)
+    ax.set_xticks([0.02, 0.1, 1, 10, 100, 1000], ["silent", "0.1", "1", "10", "100", "1,000"])
+    ax.minorticks_off()
+    ax.set_xlabel("Spikes per second on 16 electrodes (log scale)")
+    ax.set_ylabel("Network's score (higher = older)")
+    bottom_legend(fig, ax)
+    title(fig, ax, "Why the network fails in the new lab: activity it never saw in training",
+          f"Its score rises with activity, then falls beyond the training range. Pairs inside the range: "
+          f"{acc['both inside']['net']:.2f} right; both above it: {acc['both above']['net']:.2f}.")
+    finish(fig, "network_activity_range.png", bottom=0.09)
 
 
 MOSSINK = Path("data/processed/mossink/results")
@@ -427,6 +464,7 @@ def main() -> None:
     fig_stimulation()
     fig_new_lab(tru)
     fig_confidence_across_labs(tru)
+    fig_network_range()
     print("wrote", ", ".join(sorted(p.name for p in OUT.glob("*.png"))))
 
 

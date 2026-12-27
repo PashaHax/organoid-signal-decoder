@@ -59,7 +59,7 @@ def subgrid_pieces(rec: SpikeRecording, piece_s: float = PIECE_S) -> list[SpikeR
     of its own length (cut would otherwise label it 300 s and understate every rate)."""
     if rec.n_units != GRID * GRID:
         raise ValueError(f"expected {GRID * GRID} channels, got {rec.n_units}")
-    piece_s = min(piece_s, rec.duration_s)  # the Trujillo recordings are 240 s: one piece with its true length
+    piece_s = min(piece_s, rec.duration_s)  # Trujillo's are 240-301 s: one piece, its true length up to 300 s
     return [p for idx in subgrids() for p in cut(rec, idx, piece_s)]
 
 

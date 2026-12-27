@@ -35,7 +35,7 @@ def test_pieces_are_kcl_shaped():
     assert len(pieces) == 4 * 2  # 4 sub-grids x two whole 300 s pieces (the last 50 s are dropped, as in 001872)
     assert all(p.n_units == 16 and p.duration_s == 300.0 and p.positions_um.min() == 0 for p in pieces)
     short = SpikeRecording([t[t < 240] for t in rec.spike_times], 240.0, rec.meta, rec.positions_um)
-    pieces = subgrid_pieces(short)  # the real recordings are 240 s: one piece each, with its true length
+    pieces = subgrid_pieces(short)  # most real recordings are about 240 s: one piece each, with its true length
     assert len(pieces) == 4 and all(p.duration_s == 240.0 for p in pieces)
     assert sum(p.n_spikes for p in pieces) == short.n_spikes
 

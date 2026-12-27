@@ -314,11 +314,14 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
     commit it; step 2 (`--evaluate`) refuses to run until that file is committed unchanged, then reads the ages and
     writes `docs/new_lab_trujillo_results.json`. Results go here, whatever they are.
   - **Limits, stated now:** one cell line, one plate, one lab protocol; threshold 5.5 SD vs KCL's 6 (no raw voltage
-    to redo it); organoids are about two months older at the first recording than KCL's oldest cultures; the 8
+    to redo it); organoids are about two months older at the first recording than KCL's oldest cultures (**wrong,
+    corrected 2026-12-27**: about 7 weeks old at the first recording, younger than KCL's 51-76 days, and about 40
+    weeks at the last); the 8
     wells share one plate, so plate effects can't be separated from age.
   - **Changes before any model output (2026-11-23, after opening the first file's structure only):** the Zenodo
     files are MATLAB v7.3 (HDF5), read with h5py; cells are stored as [channel, well]; wells 1-4 are empty as the
-    authors say. Each recording is **240 s**, so it is one piece per sub-grid with its true length (`cut` would
+    authors say. Each recording is **240 s** (corrected 2026-12-27: that was the first file; they are 240-301 s, 16 of 39
+    dates 5 s or more over 240), so it is one piece per sub-grid with its true length (`cut` would
     otherwise have labelled it 300 s and understated every rate by 20%). Sample numbers run 33 to 3,003,033 of
     3,003,125, consistent with the timestamps.
   - **Compute:** the training is the 001872 run's (no encoder cache, about 1.5-2 h on the GPU); Guri is asked
@@ -374,7 +377,7 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
 - 2026-11-24, **results** (each method run once; RTX 4070, 51 min, max 82 C, no thermal pauses; scores committed
   before reading ages, 15c6685; log `data/processed/trujillo_score.log`, `trujillo_evaluate.log`; results
   `docs/new_lab_trujillo_results.json`). 312 recordings, 8 wells, 5,784 pairs at least 7 days apart; every
-  recording has >= 12 active electrodes, so the "active" secondary equals the headline.
+  pair has a recording with >= 12 active electrodes, so the "active" secondary equals the headline.
   - **The features transfer; the networks reverse.** Pair accuracy [95% interval from resampling wells]:
     rule "more spikes = older" **0.903** [0.879, 0.927]; logistic regression (bar) **0.893** [0.875, 0.910];
     variant 19 (network + features) **0.888** [0.871, 0.905]; age model **0.350** [0.275, 0.451]; variant 18 (network)
@@ -391,9 +394,9 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
   - **Reading it with DANDI:001872:** in both other labs the network's own age signal fails, reversing strongly here
     (0.25) and weakly there (0.42); in this lab activity rises with age, as in KCL, so the activity features transfer,
     while in 001872 it falls after day 57 and they reverse too. **What carries across labs is "activity rises with
-    age" while it holds; what the network learned on KCL beyond that doesn't carry.** Why the network reverses isn't
-    known (not analysed; candidates: recording length 240 vs 300 s, 400 vs 350 um electrode spacing, 5.5 vs 6 SD
-    threshold, organoids months older than KCL's cultures).
+    age" while it holds.** (*Corrected 2026-12-27:* this note went on to say that what the network learned beyond that
+    doesn't carry over, reason unknown. The reason is now known: Trujillo's recordings are far busier than anything in
+    the training data, see "Second review".)
   - **For the app:** order recordings with the 9-feature model (or variant 19), never the network alone, and say
     that it assumes activity is still rising.
 
@@ -432,3 +435,26 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
     give about 0.25.
   - **Reading, fixed now:** variant 18's interval above 0.5 after thinning = the reversal comes from activity levels it
     never saw; still below 0.5 = it learned something that points the wrong way here.
+  - **Results (CPU, `docs/review/network_range_check.json`; 104 recordings, 624 pairs; 2.0% of spikes kept): the reversal
+    comes from the activity level.** Variant 18 goes from 0.268 [0.192, 0.349] to **0.732 [0.681, 0.776]** (seeds 0.737 /
+    0.740 / 0.708). "More spikes = older" stays at 0.904, as it must. So the network didn't learn a backwards rule;
+    its score climbs with activity, levels off at about 10-100 spikes/s and falls above that
+    (`docs/figures/network_activity_range.png`). The 9-feature model is linear, so it keeps rising. Even inside the
+    familiar range the network doesn't beat the simple rule here.
+  - **Two different failures, then:** in DANDI:001872 activity levels are familiar (median 0.6 spikes/s) but activity falls
+    with age; in Trujillo activity rises but its level is unfamiliar. **For the app:** warn when a recording is busier
+    than about 16 spikes/s on 16 electrodes (1 spike/s per electrode), the busiest training recording.
+- 2026-12-27, **other findings of the second review.**
+  - **"More spikes = older" on KCL itself** was never reported next to the models: 0.711 on development and **0.499, pure
+    chance, on batch 3** (post hoc, no model). So logistic regression (0.636) and variant 19 (0.690) do use more than
+    the amount of activity there.
+  - **KCL's days and 001872's days count from different starts.** KCL counts from dissociation, when its organoids were
+    45-47 days old (it's in the file names, `AP2_47plusDIV22`). Counted from the start of the organoid, KCL's
+    recordings are at 51-76 days, almost the same ages as 001872's 52-75 (if 001872 counts that way, which isn't
+    stated). "One lab is younger" is therefore not a safe explanation for the failed transfer; dissociating and
+    replating the cells, which KCL did and 001872 didn't, is a better candidate. Untested.
+  - Wrong statements of mine from November, corrected where they stood: Trujillo's organoids are not older than KCL's at
+    the first recording (about 7 weeks), its recordings last 240-301 s (not all 240), and one recording has fewer than 12
+    active electrodes. No score depends on them.
+  - GitHub's history was rewritten after 2026-11-24, so quoted commit IDs changed: `docs/commit_ids.md` translates them.
+    Exact package versions are now in `requirements-lock.txt`.

@@ -12,10 +12,13 @@ results stay as reported.
 3. DANDI:001872: the confidence measures declared on 2026-10-22 for both final tests but never computed for
    this one (accuracy on the most confident pairs, calibration gap), from docs/cross_lab_scores.json.
 4. KCL batch 3: "which is older" by plate and cell line, variant 19 vs the logistic-regression bar.
+5. (2026-12-27) Trujillo: pair accuracy by whether the two recordings' activity lies inside KCL's training range, and
+   the one-feature rule "more spikes = older" on KCL itself, which the 2026-10-22 write-up didn't report.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 from collections import defaultdict
@@ -26,8 +29,10 @@ from sklearn.metrics import balanced_accuracy_score, roc_auc_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.data.kcl import select_wells
 from src.training.cross_lab import ages_from_manifest
 from src.training.mossink_disease import CLASSES, RESULTS as MOSSINK_RESULTS
+from src.training.new_lab import pair_table, read_ages
 from src.training.pairs_ensemble import as_scores, calibration, coverage_accuracy, pair_margins, pair_outcomes
 
 KCL_FULL = Path("data/processed/kcl/results/full")
@@ -94,6 +99,43 @@ def kcl_by_group() -> dict:
     return dict(out)
 
 
+def activity_range() -> dict:
+    wells = select_wells(final_test=True)  # labels and spike counts of the already-scored batch 3; no model
+    rate = {w.session: r.n_spikes / r.duration_s for w in wells for r in [w.load()]}
+    train = np.array([rate[w.session] for w in wells if w.batch != "3"])
+    rule = {}
+    for name, final in (("development", False), ("batch 3", True)):
+        by = defaultdict(list)
+        for w in wells:
+            if (w.batch == "3") == final:
+                by[w.subject].append((w.dpd, rate[w.session]))
+        o = [1.0 if b[1] > a[1] else 0.5 if b[1] == a[1] else 0.0
+             for v in by.values() for a, b in itertools.combinations(sorted(v), 2) if a[0] != b[0]]
+        rule[name] = {"pair_accuracy": round(float(np.mean(o)), 3), "n_pairs": len(o)}
+    scored, ages = json.loads(Path("docs/new_lab_trujillo_scores.json").read_text())["recordings"], read_ages()
+    act = {s: float(np.expm1(r["scores"]["rule_more_spikes"])) for s, r in scored.items()}
+    top = float(train.max())
+    sub = defaultdict(list)
+    for s, r in scored.items():
+        sub[r["subject"]].append(s)
+    groups = {"both inside": {}, "one above": {}, "both above": {}}
+    for m in ("net", "age_model", "net_features", "logreg", "rule_more_spikes"):
+        got = defaultdict(list)
+        for v in sub.values():
+            for a, b in itertools.combinations(sorted(v, key=ages.get), 2):
+                if ages[b] - ages[a] >= 7:
+                    d = scored[b]["scores"][m] - scored[a]["scores"][m]
+                    got[list(groups)[(act[a] > top) + (act[b] > top)]].append(1.0 if d > 0 else 0.5 if d == 0 else 0.0)
+        assert sum(map(len, got.values())) == len(pair_table(scored, ages, m))
+        for g, o in got.items():
+            groups[g]["n_pairs"] = len(o)
+            groups[g][m] = round(float(np.mean(o)), 3)
+    return {"kcl_training_spikes_per_s": {"median": round(float(np.median(train)), 2), "max": round(top, 1)},
+            "trujillo_spikes_per_s_per_piece": {"median": round(float(np.median(list(act.values()))), 1),
+                                                "share_above_kcl_max": round(float(np.mean(np.array(list(act.values())) > top)), 3)},
+            "trujillo_pairs_by_range": groups, "rule_more_spikes_on_kcl": rule}
+
+
 def main() -> None:
     results = {
         "mossink_final_without_noBDNF": mossink("final", lambda w: w["session"].endswith("_noBDNF"), "without noBDNF"),
@@ -101,6 +143,7 @@ def main() -> None:
                                                        "without near-duplicates"),
         "cross_lab_001872_confidence": cross_lab_confidence(),
         "kcl_batch3_pairs_by_plate_and_line": kcl_by_group(),
+        "activity_range": activity_range(),
     }
     OUT.write_text(json.dumps(results, indent=1))
     print(json.dumps(results, indent=1))

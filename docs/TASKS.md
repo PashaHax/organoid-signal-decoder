@@ -21,7 +21,7 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 - **Disease classification (Mossink et al. 2021, 2026-11-18):** on donor lines never seen in training, patient lines are told apart from controls (AUC 0.69-0.73 over 14 development lines; 0.92-0.96 on the 3 reserved lines, only one of them a control), but Kleefstra syndrome and MELAS are not (the final test swaps them). Figure: `docs/figures/mossink_disease.png`.
 - **Responses to stimulation (DANDI:001336, 2026-11-18):** the app's `/analyze` now reports how an organoid responded to each pulse. Counting spikes is enough to detect the response; the network adds nothing. Figure: `docs/figures/stimulation.png`.
 - **Review (2026-11-23, `docs/review/`):** no data leakage changes a result; 20 small document errors fixed; two Mossink data quirks found (half of KS4 grown without BDNF; 2 more duplicated wells). Summary: `docs/experiments.md`, "Review, 2026-11-23". Worth reading before writing tasks 25 and 26.
-- **New-lab test (Trujillo et al. 2019, run once 2026-11-24):** the feature models transfer to this lab (which is older: 0.89), the network alone reverses (0.25). Details: `docs/experiments.md`, 2026-11-24.
+- **New-lab test (Trujillo et al. 2019, run once 2026-11-24):** the feature models transfer to this lab (which is older: 0.89), the network alone fails (0.25) because these recordings are far busier than its training data; thinned to familiar levels it gets 0.73. Details: `docs/experiments.md`, 2026-11-24 and "Second review, 2026-12-27".
 - **Next:** the web app (task 5, and Guri's API work), the report and the presentation.
 
 ---
@@ -123,7 +123,7 @@ Sections:
 - **Not intended for:** clinical use; single recordings; other labs' recordings without checking first
 - **Training data:** KCL batches 1-2; pretraining on DANDI:001603, Mossink et al. 2021 and KCL
 - **Evaluation:** development, KCL batch 3, DANDI:001872 and Trujillo et al. 2019, with the numbers and 95% intervals (`docs/figures/pairs_overview.png`)
-- **Limitations:** works in another lab only while activity rises with age (Trujillo 0.888; DANDI:001872, where activity falls, below chance); the network part alone orders other labs' organoids backwards, so the model leans on its 9 features; silent recordings; the KOLF line is near chance on batch 3; confidence is trustworthy in KCL and Trujillo but confidently wrong in DANDI:001872 (`docs/figures/confidence_across_labs.png`)
+- **Limitations:** works in another lab only while activity rises with age (Trujillo 0.888; DANDI:001872, where activity falls, below chance); the network part fails on recordings busier than its training data (above about 1 spike/s per electrode), so the model leans on its 9 features; silent recordings; the KOLF line is near chance on batch 3; confidence is trustworthy in KCL and Trujillo but confidently wrong in DANDI:001872 (`docs/figures/confidence_across_labs.png`)
 - **How to cite the datasets** (from task 18)
 
 **Read first:** `docs/experiments.md` (2026-10-22 notes, "Review, 2026-11-23" and the Trujillo results, 2026-11-24), `docs/cross_lab_test.md`, `docs/figures/README.md`
@@ -169,7 +169,7 @@ Describe in plain words:
 - the models: the logistic regression baseline, the window encoder, the whole-well model, the paired model, and pretraining
 - the evaluation design: leave-one-batch-out, KCL batch 3 kept back and used once, the cross-lab rules fixed before running, every experiment written down before it ran
 - the disease task: leave-one-line-out, three lines kept back for one final test (`docs/experiments.md`, 2026-11-18); say that 5 of the 7 patient lines have a same-person control clone (`docs/review/kleefstra_melas_notes.md`) and that 6 of KS4's wells were grown without BDNF
-- the second cross-lab test on Trujillo et al. 2019 (plan 2026-11-23: sub-grids, 240 s recordings, scores committed before ages were read)
+- the second cross-lab test on Trujillo et al. 2019 (plan 2026-11-23: sub-grids, 240-301 s recordings, scores committed before ages were read)
 - the checks after the final tests: leakage audit and numbers check (`docs/review/`)
 
 Include one diagram of the pipeline (a mermaid block renders on GitHub).
@@ -250,7 +250,7 @@ Write the results section in plain words, using the figures in `docs/figures/` a
 - **Final test on KCL batch 3:** the main model against the baseline, with intervals
 - **Single-recording age** on batch 3
 - **Another lab (DANDI:001872):** nothing transfers, and why ("more spikes = older" reverses after day 57)
-- **A second lab (Trujillo et al. 2019, 2026-11-24):** the features transfer (0.89), the network alone reverses (0.25); and confidence across labs (`new_lab_trujillo.png`, `confidence_across_labs.png`)
+- **A second lab (Trujillo et al. 2019, 2026-11-24):** the features transfer (0.89), the network alone fails (0.25) and why (activity levels it never saw; 0.73 after thinning, `network_activity_range.png`); and confidence across labs (`new_lab_trujillo.png`, `confidence_across_labs.png`)
 - **Disease classification:** development vs final test, and why the two diseases get swapped (`docs/experiments.md`, 2026-11-18); the post-hoc check without the noBDNF wells and the burst-measure experiment (exploratory, "Mossink: burst measures")
 - **Responses to stimulation:** what the app reports, and the benchmark (spike count vs network)
 
@@ -265,7 +265,7 @@ Write the results section in plain words, using the figures in `docs/figures/` a
 **Time:** 3-5 hours · **Coding:** none
 
 What the results mean and what they don't:
-- why a model can work on a new batch from the same lab but not on another lab (protocol, hardware, culture age, activity rising vs falling): with Trujillo, what carries across labs is "activity rises with age" while it holds, and the network's own signal reverses in both other labs
+- why a model can work on a new batch from the same lab but not on another lab (protocol, hardware, culture age, activity rising vs falling): two different failures (`docs/experiments.md`, "Second review, 2026-12-27"): in DANDI:001872 activity falls with age, in Trujillo it rises but at levels the network never saw. Careful with "culture age": KCL counts days from dissociation, when its organoids were already 45-47 days old, so both labs cover about days 51-76
 - silent recordings, which limit every method
 - batch and cell-line effects (the KOLF line was near chance on batch 3)
 - for the disease task: the KS lines were recorded on their own plates, so plate effects may mix with disease effects; same-person control clones and the undocumented noBDNF wells; in development the failing lines look like controls rather than the other disease (`docs/review/kleefstra_melas_notes.md`, burst-measure results)

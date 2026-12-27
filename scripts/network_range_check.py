@@ -5,7 +5,7 @@ the same probability, which keeps the order of the recordings' activity but brin
 saved KCL final-test networks (variant 18, trained on batches 1-2) score the recordings before and after. A
 diagnosis on a test set that was already used: it can't select or improve a model.
 
-Runs on the CPU in about a minute or two: every third recording date, all 8 wells.
+Runs on the CPU (13 minutes on the laptop): every third recording date, all 8 wells.
 
     python scripts/network_range_check.py
 """

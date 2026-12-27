@@ -4,7 +4,7 @@ Plan: docs/experiments.md, "New-lab age test: Trujillo et al. 2019" (2026-11-23)
 holds one recording date of a 12-well Axion plate: `spikes[well, channel]` = multi-unit spike times as sample
 numbers at 12.5 kHz (authors' detection, 5.5 SD), `t_s` = the sample timestamps. The Zenodo files are MATLAB v7.3
 (HDF5, read with h5py; cells stored as [channel, well]) although the authors' notes load them with scipy; both
-formats are read. Recordings are 240 s. Wells 1-4 are empty (authors), so
+formats are read. Recordings are 240-301 s. Wells 1-4 are empty (authors), so
 wells 5-12 are converted. The LFP is not read.
 
 Recordings are written under neutral ids (`rec<hash>_wellNN`, no date) and the dates and ages go to a separate file

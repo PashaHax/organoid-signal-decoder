@@ -23,5 +23,8 @@ checkpoints/
 .DS_Store
 .env
 
+# Local result backups
+final_results.zip
+
 # Third-party code cloned locally (see NOTES.md)
 third_party/

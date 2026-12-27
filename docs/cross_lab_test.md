@@ -9,7 +9,8 @@ with its date and reason, and is made before any model output on 001872 exists.
 Everything so far is tested within one lab (KCL: a batch never seen in training). The project's
 goal is a model that works on recordings from other labs. DANDI:001872 is a different lab, a
 different MEA (MaxTwo HD-MEA, ~1,000 recorded electrodes at 17.5 um vs KCL's 16 at 350 um), and
-3D organoids instead of 2D cultures, at ages 41-75 days instead of 6-29. Exact-day classes can't
+3D organoids instead of 2D cultures, at ages 41-75 days instead of 6-29 (*added 2026-12-27:* KCL counts from
+dissociation, when its organoids were 45-47 days old, so they were 51-76 days old in all). Exact-day classes can't
 transfer (no shared ages), so the test is **ordering**: given two recordings of the same organoid,
 which one is older? That is the paired task the KCL models are trained on (task 15).
 
