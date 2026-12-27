@@ -415,3 +415,20 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
   - **Detector:** a trace still below threshold when the 50 ms artifact blank ends was counted as a spike at that
     exact sample. In the 001336 cache that is at most 14 of 5,543 evoked spikes (median latency 50.5 -> 50.8 ms without
     them); fixed in `detect_spikes` for new conversions, the cache isn't rebuilt.
+  - **Results (same day, `data/processed/stim/response_rules_dev.json`): adopted.** BO2: hits 0.905 -> 0.905, false alarms
+    0.067 -> 0.038. BO14: hits 0.886 -> 0.886, false alarms 0.080 -> 0.040. Still above the nominal 0.01, because
+    spontaneous activity comes in bursts. The numbers reported on 2026-11-18 used the old rule (`rule="poisson"`
+    reproduces them).
+- 2026-12-27, **why the network alone reverses on Trujillo: plan, before running the check.** Code:
+  `scripts/network_range_check.py`. Exploratory: Trujillo was scored on 2026-11-24, so this explains that result and
+  can't select or improve anything.
+  - **Seen already (saved scores only, no model run):** KCL training recordings have a median of 0.19 spikes/s on 16
+    electrodes and a maximum of 15.7; Trujillo's have a median of 88 and 89% are above that maximum. Pairs with both
+    recordings inside KCL's range: variant 18 is right 0.867 (98 pairs, 7 wells); one above: 0.560; both above: 0.169.
+    But the recordings inside the range are also the youngest, so this alone can't separate activity level from age.
+  - **Check:** keep every spike of every recording with the same probability (KCL's busiest training recording divided
+    by Trujillo's busiest piece), so activity keeps its order but moves into KCL's range; score with the saved KCL
+    final-test networks (3 seeds), every third date, all 8 wells. The unthinned recordings are scored too and should
+    give about 0.25.
+  - **Reading, fixed now:** variant 18's interval above 0.5 after thinning = the reversal comes from activity levels it
+    never saw; still below 0.5 = it learned something that points the wrong way here.
