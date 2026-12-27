@@ -12,6 +12,7 @@ from the separate held-out cache.
 
 Usage:
     python scripts/stim_benchmark.py
+    python scripts/stim_benchmark.py --compare-rules   # response rules only, development organoids (2026-12-27)
     python scripts/stim_benchmark.py --final-test
 """
 
@@ -30,8 +31,9 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.analysis.stim_response import (ALPHA, EVOKED_START_MS, EVOKED_STOP_MS, matched_means, poisson_score,  # noqa: E402
-                                        pulse_responses, summarize_responses)
+from src.analysis.stim_response import (ALPHA, EVOKED_START_MS, EVOKED_STOP_MS, matched_means,  # noqa: E402
+                                        p_at_least, p_at_least_predictive, poisson_score, pulse_responses,
+                                        summarize_responses)
 from src.data.pretrain import recording_rates  # noqa: E402
 from src.data.spike_format import SpikeRecording  # noqa: E402
 from src.data.windows import EVOKED, SPONTANEOUS, event_locked_windows  # noqa: E402
@@ -55,7 +57,7 @@ def load_windows(paths, encoder) -> dict:
         win = event_locked_windows(rec, EVOKED_START_MS, EVOKED_STOP_MS)
         if win.n_windows == 0:
             continue
-        summaries.append(summarize_responses(rec, pulse_responses(rec, win=win)))
+        summaries.append(summarize_responses(rec, pulse_responses(rec, win=win, rule="poisson")))
         means = matched_means(win)
         totals = win.counts.sum(axis=(1, 2))
         for k in range(win.n_windows):
@@ -116,6 +118,34 @@ def subset(d: dict, mask) -> dict:
     return {k: (v[mask] if isinstance(v, np.ndarray) else v) for k, v in d.items()}
 
 
+def compare_rules() -> dict:
+    """Hit and false-alarm rate of both response rules per organoid (plan: docs/experiments.md, 2026-12-27).
+
+    Same windows as the 2026-11-18 benchmark. A spontaneous window is tested against its pulse's other matched ones."""
+    out = {}
+    for subject in DEV_SUBJECTS:
+        flags = {r: {EVOKED: [], SPONTANEOUS: []} for r in ("poisson", "predictive")}
+        for path in sorted((DEV / subject).glob("*.npz")):
+            rec = SpikeRecording.load(path)
+            if len(rec.stim_times_s) == 0:
+                continue
+            win = event_locked_windows(rec, EVOKED_START_MS, EVOKED_STOP_MS)
+            totals = win.counts.sum(axis=(1, 2))
+            for k in range(win.n_windows):
+                others = (win.event_index == win.event_index[k]) & (win.label == SPONTANEOUS) & (np.arange(win.n_windows) != k)
+                if not others.any():
+                    continue
+                base, n, lab = totals[others], int(others.sum()), int(win.label[k])
+                flags["poisson"][lab].append(p_at_least(totals[k], base.mean()) < ALPHA)
+                flags["predictive"][lab].append(p_at_least_predictive(totals[k], base.sum(), n) < ALPHA)
+        out[subject] = {r: {"hit_rate": float(np.mean(f[EVOKED])), "false_alarm_rate": float(np.mean(f[SPONTANEOUS])),
+                            "n_evoked": len(f[EVOKED]), "n_spontaneous": len(f[SPONTANEOUS])} for r, f in flags.items()}
+        for r, v in out[subject].items():
+            print(f"{subject:9} {r:11} hits {v['hit_rate']:.3f} of {v['n_evoked']}   false alarms {v['false_alarm_rate']:.3f} "
+                  f"of {v['n_spontaneous']}")
+    return out
+
+
 def print_scores(name: str, s: dict) -> None:
     print(f"{name:30} {s['n_evoked']:4d}/{s['n_windows']:4d}   count {s['auc_count']:.3f}   poisson {s['auc_poisson']:.3f}   "
           f"network {s['auc_network']:.3f} (C={s['network_C']})   rule: hits {s['rule_hit_rate']:.2f}, "
@@ -134,7 +164,12 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--ckpt", type=Path, default=Path("checkpoints/enc_multi_exclfinal.pt"))
     p.add_argument("--final-test", action="store_true", help="Score the held-out organoid SO1 once")
+    p.add_argument("--compare-rules", action="store_true", help="Only compare the two response rules on BO2 and BO14")
     args = p.parse_args()
+    if args.compare_rules:
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / "response_rules_dev.json").write_text(json.dumps(compare_rules(), indent=1))
+        return
     encoder, _ = load_encoder(args.ckpt)  # CPU; the windows are small
     dev = load_windows(sorted(p for s in DEV_SUBJECTS for p in (DEV / s).glob("*.npz")), encoder)
     OUT.mkdir(parents=True, exist_ok=True)

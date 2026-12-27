@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -69,7 +70,7 @@ class ChannelResponses(BaseModel):
 
 
 class StimulationSummary(BaseModel):
-    n_pulses_scored: int  # pulses whose evoked window fits in the analyzed part and holds no other pulse
+    n_pulses_scored: int  # pulses with a complete evoked window (no other pulse in it) and a baseline to compare with
     n_responded: int
     response_probability: float | None
     evoked_spikes_mean: float | None
@@ -79,7 +80,8 @@ class StimulationSummary(BaseModel):
     pulses: list[PulseResult]
     method: str = (f"Spikes {EVOKED_START_MS:.0f}-{EVOKED_STOP_MS:.0f} ms after each pulse (after the artifact blank) "
                    f"vs matched spontaneous windows from the same recording; a pulse responded if "
-                   f"P(X >= count) < {ALPHA} under a Poisson model. Latency can't be shorter than the "
+                   f"P(X >= count) < {ALPHA} under a Poisson model that allows for how few baseline windows "
+                   f"there are. Pulses without a baseline window aren't scored. Latency can't be shorter than the "
                    f"{EVOKED_START_MS:.0f} ms blank.")
 
 
@@ -147,7 +149,12 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
                 )
             tmp.write(chunk)
         tmp_path = Path(tmp.name)
+    # Reading and filtering take seconds to minutes: off the event loop, so other requests still get answers.
+    return await run_in_threadpool(analyze_file, tmp_path, file.filename or "")
 
+
+def analyze_file(tmp_path: Path, filename: str) -> AnalyzeResponse:
+    """The analysis itself; deletes the temporary file once it is read."""
     try:
         v = validate_nwb(tmp_path)
         analyzed_s = min(v.duration_s, MAX_ANALYZE_S)
@@ -172,9 +179,14 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
         for ch, sp in zip(rec.channel_ids, spikes)
     ]
     rates = np.array([c.firing_rate_hz for c in channels])
+    stimulation = stimulation_summary(spikes, rec.fs, dur, events, rec.channel_ids, filename)
+    unscored = len(events) - (stimulation.n_pulses_scored if stimulation else 0)
+    if unscored:
+        warnings.append(f"{unscored} of {len(events)} stimulation pulses could not be scored: each needs 0.5 s after it "
+                        f"without another pulse, and baseline at least 1 s before or 3 s after any pulse.")
 
     return AnalyzeResponse(
-        filename=file.filename or "",
+        filename=filename,
         species=v.species,
         n_channels=v.n_channels,
         sampling_rate_hz=v.rate_hz,
@@ -185,6 +197,6 @@ async def analyze(file: UploadFile = File(...)) -> AnalyzeResponse:
         mean_firing_rate_hz=round(float(rates.mean()), 3) if len(rates) else 0.0,
         active_channels=int((rates >= 0.1).sum()),  # common MEA convention: >= 0.1 Hz counts as active
         channels=channels,
-        stimulation=stimulation_summary(spikes, rec.fs, dur, events, rec.channel_ids, file.filename or ""),
+        stimulation=stimulation,
         warnings=warnings,
     )

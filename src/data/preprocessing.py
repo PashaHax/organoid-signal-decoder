@@ -51,7 +51,9 @@ def detect_spikes(
 
     Threshold = -k * sigma, with sigma estimated robustly as median(|x|) / 0.6745.
     `exclude` is an optional boolean mask over samples (e.g. from artifact_mask): excluded
-    samples are ignored both when estimating sigma and when detecting crossings.
+    samples are ignored both when estimating sigma and when detecting crossings. A trace that is
+    already below threshold when an excluded stretch ends (the tail of an artifact) has no
+    visible crossing, so it isn't counted as a spike.
     Returns a list of spike sample indices, one array per channel.
     """
     if exclude is not None and exclude.any():
@@ -66,6 +68,8 @@ def detect_spikes(
     spikes = []
     for ch in below:
         onsets = np.flatnonzero(ch[1:] & ~ch[:-1]) + 1
+        if exclude is not None:
+            onsets = onsets[~exclude[onsets - 1]]
         if onsets.size:
             keep = np.concatenate(([True], np.diff(onsets) > refractory))
             onsets = onsets[keep]

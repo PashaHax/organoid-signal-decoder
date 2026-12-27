@@ -396,3 +396,22 @@ output `docs/review/posthoc.json`); the headline results stay as reported.
     threshold, organoids months older than KCL's cultures).
   - **For the app:** order recordings with the 9-feature model (or variant 19), never the network alone, and say
     that it assumes activity is still rising.
+
+## Second review, 2026-12-27
+
+- 2026-12-27, **response rule, planned before running** (found by re-reading the code). `src/analysis/stim_response.py`,
+  `python scripts/stim_benchmark.py --compare-rules`.
+  - **Problem 1:** the 2026-11-18 rule treats the mean of 5 baseline windows as exact. If they are silent, one spike
+    gives p = 0.001 and counts as a response. **Problem 2:** a pulse with no baseline window at all (pulse trains faster
+    than one every ~4.5 s) was scored against a baseline of zero: on made-up background firing with a pulse every
+    2 s, 10 of 25 pulses "responded". Neither touched a reported number: every development pulse has a baseline, and no
+    reported response rests on 3 spikes or fewer. Uploads to the app could hit both.
+  - **New rule:** same test, but the count is compared with a prediction that allows for the unknown mean (Poisson
+    counts, Jeffreys prior: negative binomial with total + 1/2 and n / (n + 1)); p < 0.01 as before. Pulses without a
+    baseline window aren't scored.
+  - **Adopted in the app if**, on the development organoids (BO2 and BO14, same windows as before), false alarms
+    fall on both and hits fall by at most 0.05 on both. Otherwise the old rule stays, with only problem 2 fixed.
+    No held-out organoid is left to confirm it (SO1 has no pulses).
+  - **Detector:** a trace still below threshold when the 50 ms artifact blank ends was counted as a spike at that
+    exact sample. In the 001336 cache that is at most 14 of 5,543 evoked spikes (median latency 50.5 -> 50.8 ms without
+    them); fixed in `detect_spikes` for new conversions, the cache isn't rebuilt.

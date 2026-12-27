@@ -111,12 +111,14 @@ response also has a `stimulation` field (see below); for this file, which has 3 
 - `stimulation` (added 2026-11-18) is `null` when no pulses were found. Otherwise it says how
   the organoid responded: spikes 50-500 ms after each pulse are compared with matched
   spontaneous windows from the same recording, and a pulse counts as `responded` when that
-  many spikes would be very unlikely by chance (Poisson test, p < 0.01). It gives the share
+  many spikes would be very unlikely by chance (p < 0.01, allowing for how few baseline windows
+  there are; rule changed 2026-12-27). Pulses with no stimulus-free baseline are left out and
+  mentioned in `warnings`. It gives the share
   of pulses with a response, mean evoked and spontaneous spike counts, the median latency to
   the first spike (never below 50 ms, because the first 50 ms after a pulse are blanked for
   the artifact), how many pulses each channel responded to, and one entry per pulse. The
   `method` field states the rule in words. Details and the benchmark: `docs/experiments.md`
-  (2026-11-18, "detecting responses to stimulation").
+  (2026-11-18, "detecting responses to stimulation", and 2026-12-27).
 
 The default upload limit is 2048 MiB. Both limits can be changed with `MAX_UPLOAD_MB` and
 `MAX_ANALYZE_S`, set before starting the server. Increasing the analysis duration uses more

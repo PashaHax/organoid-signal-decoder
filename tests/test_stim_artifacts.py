@@ -61,6 +61,15 @@ def _write(path, unit, conversion, data):
     return path
 
 
+def test_artifact_tail_at_the_end_of_the_blank_is_not_a_spike():
+    fs = 10_000.0
+    x = np.random.default_rng(0).normal(0, 1, (1, 20_000)).clip(-3, 3).astype(np.float32)
+    x[0, 5_000:5_620] = -50.0  # artifact outlasting the blank by 20 samples
+    x[0, 9_000:9_003] = -20.0  # a real spike
+    mask = artifact_mask(20_000, fs, [0.5], pre_ms=10, post_ms=60)
+    assert detect_spikes(x, fs, exclude=mask)[0].tolist() == [9_000]
+
+
 def test_units_volts_become_microvolts(tmp_path):
     data = np.full((300, 2), 50e-6, dtype=np.float32)  # 50 uV stored in volts
     rec = load_nwb_recording(_write(tmp_path / "v.nwb", "volts", 1.0, data), duration_s=None)
