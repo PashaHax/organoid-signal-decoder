@@ -1,6 +1,6 @@
 # Tasks
 
-Self-contained tasks anyone on the team can pick up. Each one produces something concrete for the repo. Updated 2026-11-18.
+Self-contained tasks anyone on the team can pick up. Each one produces something concrete for the repo. Updated 2026-12-27.
 
 ## How to work on a task
 
@@ -22,7 +22,10 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 - **Responses to stimulation (DANDI:001336, 2026-11-18):** the app's `/analyze` now reports how an organoid responded to each pulse. Counting spikes is enough to detect the response; the network adds nothing. Figure: `docs/figures/stimulation.png`.
 - **Review (2026-11-23, `docs/review/`):** no data leakage changes a result; 20 small document errors fixed; two Mossink data quirks found (half of KS4 grown without BDNF; 2 more duplicated wells). Summary: `docs/experiments.md`, "Review, 2026-11-23". Worth reading before writing tasks 25 and 26.
 - **New-lab test (Trujillo et al. 2019, run once 2026-11-24):** the feature models transfer to this lab (which is older: 0.89), the network alone fails (0.25) because these recordings are far busier than its training data; thinned to familiar levels it gets 0.73. Details: `docs/experiments.md`, 2026-11-24 and "Second review, 2026-12-27".
-- **Next:** the web app (task 5, and Guri's API work), the report and the presentation.
+- **Second review (2026-12-27):** found why the network fails on Trujillo, that "more spikes = older" alone is pure chance (0.499) on KCL batch 3, and a better response rule for `/analyze` (same hits, half the false alarms). Summary: `docs/experiments.md`, "Second review, 2026-12-27".
+- **Next:** the experiments are done. What's left is the **report** (tasks 19, 20, 25, 26), the **presentation** (21) and the **web app** (5, 22, and Guri's API work).
+
+**Most urgent, in this order:** finish task 1 (nearly there), then 20 and 25 (they need nothing else), then 19 and 26, then 21. Tasks 5 and 22 can run alongside.
 
 ---
 
@@ -32,7 +35,10 @@ Self-contained tasks anyone on the team can pick up. Each one produces something
 
 **Time:** 4-7 hours (two people can split the list) · **Coding:** none
 
-**Status (2026-11-18):** claimed by Lyabou in October; nothing pushed yet. The report introduction (task 19) and the disease task depend on it, so it's the most urgent open task. If you're no longer working on it, say so in the group chat so someone else can take it.
+**Status (2026-12-27): written, waiting for a pull request.** Lamin pushed all five summaries to the branch `lyabou/literature-notes` on 2026-12-02. Before it can be merged:
+- Paper 3 (DANDI:001872): the findings need a source. We know of no published paper for that dataset, and in its data activity *falls* after day 57 (`docs/experiments.md`, 2026-10-22), which the summary doesn't mention. Quote the manuscript if you found one; otherwise say the dataset page is the only source.
+- Papers 4 and 5: cite the paper itself next to the DANDI dataset, if it is out.
+- Open the pull request, and add your name to "Contributors" in `README.md`.
 
 Read the papers behind our datasets and write a one-page summary of each, so the team (and the final report) has the background in one place.
 
@@ -59,7 +65,7 @@ For each paper, answer:
 
 **Time:** 4-8 hours · **Coding:** React
 
-**Status (2026-11-18):** open. The project landing page already exists (`site/index.html`, by Ayloxity); this task is the separate upload tool. The API it talks to is documented in `docs/api.md`. Later screens (comparing two recordings, the "doesn't look like our training data" warning) are designed in task 22; Guri adds the matching API endpoints, so this task stays inside `frontend/`.
+**Status (2026-12-27):** open, not started. The project landing page already exists (`site/index.html`, by Ayloxity); this task is the separate upload tool. The API it talks to is documented in `docs/api.md`. Later screens (comparing two recordings, the "doesn't look like our training data" warning) are designed in task 22; Guri adds the matching API endpoints, so this task stays inside `frontend/`.
 
 1. Create a Vite + React app inside `frontend/` (`npm create vite@latest`)
 2. A header with the project name and the "Research use only" notice
@@ -70,7 +76,7 @@ For each paper, answer:
 The API already accepts requests from `http://localhost:5173` (the Vite dev server).
 
 **Files:** everything inside `frontend/` (make sure `node_modules/` stays out of git)
-**Done when:** you can upload a real NWB file in the browser and see the channel count and firing rates.
+**Done when:** you can upload a real NWB file in the browser and see the channel count, the firing rates, the responses to stimulation (if the file has pulses) and every entry of `warnings`.
 
 ---
 
@@ -78,14 +84,14 @@ The API already accepts requests from `http://localhost:5173` (the Vite dev serv
 
 **Time:** 2-3 hours · **Coding:** run one command
 
-**Status (2026-11-24):** partly done. A dataset search (`docs/review/dataset_search.md`, 18 candidates checked) found Trujillo et al. 2019, now used as the second cross-lab test. What's left: confirm the details of the next best candidates in that file (MEA-NAP NGN2 neurons on Harvard Dataverse, DeePhys on Zenodo, the Milan organoid stimulation set) and record them below. DANDI:001872 has been used as the final cross-lab test. Already checked, don't repeat: DANDI:001374, 001850 (see `data/datasets.md`), and a commercial lab's whole-life recordings (they cover cultures declining, not maturing).
+**Status (2026-12-27):** optional now, partly done. Both cross-lab tests are finished (DANDI:001872 and Trujillo et al. 2019), so the report doesn't depend on this. It's worth doing if we want a third lab. A first search checked 18 candidates (`docs/review/dataset_search.md`): start there and don't repeat it. Also already checked: DANDI:001374, 001850 (`data/datasets.md`), and a commercial lab's whole-life recordings (they cover cultures declining, not maturing).
 
-Look into public datasets we haven't checked yet and record what's in them, most of all for a **second cross-lab age test**: the same cultures recorded at several ages.
+What's left is to confirm the details of the best candidates and record them:
 
-- **Tampere comparative MEA dataset** (Kapucu et al., Scientific Data 2022, hosted on GIN): human stem-cell-derived neurons recorded as they mature, on Axion MEAs, the same hardware as KCL
-- **Sharf et al. organoid data on Dryad** (doi:10.25349/D9031Z): human organoids at 5-8 months, MaxOne HD-MEA, same group as DANDI:001603
-- **DANDI:001611**: rat cultures, spike data
-- Anything else you find with repeated recordings of the same cultures at known ages
+- **MEA-NAP NGN2 neurons** (Harvard Dataverse, doi:10.7910/DVN/Z14LWA): 15 wells at 4 ages, Axion, 103 GB. The best next test. Does day 0 mean induction or plating?
+- **Tampere comparative MEA dataset** (Kapucu et al., Scientific Data 2022, on GIN): human stem-cell-derived neurons recorded as they mature, on Axion MEAs. Not covered by the search.
+- **DeePhys** (Zenodo, doi:10.5281/zenodo.7876371) and the **Milan organoid stimulation set** (figshare, doi:10.6084/m9.figshare.33006353): are the pulse times included?
+- For each: how active are the recordings? Our network fails above about 1 spike/s per electrode, so this matters now.
 
 For each one, record:
 - Title and link; published or draft version
@@ -94,7 +100,7 @@ For each one, record:
 - Number of subjects and files, total size. Don't download anything: for DANDI run `python scripts/download_dandi.py <id> --list` (it only lists), for GIN and Dryad read the dataset page.
 - Labels or conditions (drugs, stimulation, and especially **age or days in culture**), and **how many times each culture was recorded**
 - Raw voltage, spike times, or only summary metrics?
-- Your verdict: useful for a second cross-lab test, for pretraining, or not useful, and why
+- Your verdict: useful for a third cross-lab test, for pretraining, or not useful, and why
 
 **Files:** `docs/dataset_scouting.md` (not `data/datasets.md`)
 **Done when:** at least three datasets have a completed entry.
@@ -105,7 +111,7 @@ For each one, record:
 
 **Time:** 1-2 hours · **Coding:** none
 
-Add the terms our results now use: pair accuracy, within-well pair, silent recording, final test / reserved batch, cross-lab test, bootstrap and 95% interval, "beats the bar", encoder (pretrained, frozen, fine-tuned), ensemble, confidence, coverage, calibration and ECE, out-of-distribution warning. For the disease task: iPSC, Ngn2-induced neurons, donor line, Kleefstra syndrome, MELAS, leave-one-line-out. Keep the alphabetical order and 1-3 sentences per term.
+Add the terms our results now use: pair accuracy, within-well pair, silent recording, final test / reserved batch, cross-lab test, bootstrap and 95% interval, "beats the bar", encoder (pretrained, frozen, fine-tuned), ensemble, confidence, coverage, calibration and ECE, out-of-distribution warning. For the disease task: iPSC, Ngn2-induced neurons, donor line, Kleefstra syndrome, MELAS, leave-one-line-out, isogenic control. For the later work: data leakage, post hoc / exploratory, days since dissociation (KCL's "day") vs age of the organoid, activity range, spike thinning. Keep the alphabetical order and 1-3 sentences per term.
 
 **Files:** `docs/glossary.md`
 **Done when:** every term above is in, and each one matches how `docs/experiments.md` uses it.
@@ -126,7 +132,7 @@ Sections:
 - **Limitations:** works in another lab only while activity rises with age (Trujillo 0.888; DANDI:001872, where activity falls, below chance); the network part fails on recordings busier than its training data (above about 1 spike/s per electrode), so the model leans on its 9 features; silent recordings; the KOLF line is near chance on batch 3; confidence is trustworthy in KCL and Trujillo but confidently wrong in DANDI:001872 (`docs/figures/confidence_across_labs.png`)
 - **How to cite the datasets** (from task 18)
 
-**Read first:** `docs/experiments.md` (2026-10-22 notes, "Review, 2026-11-23" and the Trujillo results, 2026-11-24), `docs/cross_lab_test.md`, `docs/figures/README.md`
+**Read first:** `docs/experiments.md` (2026-10-22 notes, "Review, 2026-11-23", the Trujillo results, 2026-11-24, and "Second review, 2026-12-27"), `docs/cross_lab_test.md`, `docs/figures/README.md`
 **Files:** `docs/model_card.md`
 **Done when:** every section is filled in, every number names its source (file and date of the note), and Guri has reviewed it.
 
@@ -136,14 +142,14 @@ Sections:
 
 **Time:** 2-3 hours · **Coding:** none
 
-The report has to cite every dataset correctly, and the CC-BY ones require attribution. For KCL (all 4 figshare parts), DANDI:001603, DANDI:001336, DANDI:001872 and Mossink et al. 2021, record:
+The report has to cite every dataset correctly, and the CC-BY ones require attribution. For KCL (all 4 figshare parts), DANDI:001603, DANDI:001336, DANDI:001872, Mossink et al. 2021 and Trujillo et al. 2019 (Zenodo, doi:10.5281/zenodo.4751759), record:
 - the full citation with DOI, plus the paper if there is one
 - the license (CC0, CC-BY 4.0, ...) and what it asks of us
 - the version we used (`data/datasets.md` lists them)
 - what we used the dataset for (Mossink: pretraining and now disease classification)
 
 **Files:** `docs/data_sources.md`
-**Done when:** all five datasets have an entry and every citation link works.
+**Done when:** all six datasets have an entry and every citation link works.
 
 ---
 
@@ -151,7 +157,7 @@ The report has to cite every dataset correctly, and the CC-BY ones require attri
 
 **Time:** 4-6 hours · **Coding:** none
 
-Two to three pages: what brain organoids and neuronal cultures on multi-electrode arrays are, why researchers want to measure how mature a culture is or whether a disease changes it, why a model that only works in one lab isn't enough, and what our project set out to do. Cite the papers from task 1. If task 1 isn't finished yet, start from `README.md` and `data/datasets.md` and leave placeholders for the citations.
+Two to three pages: what brain organoids and neuronal cultures on multi-electrode arrays are, why researchers want to measure how mature a culture is or whether a disease changes it, why a model that only works in one lab isn't enough, and what our project set out to do. Cite the papers from task 1. They're on the branch `lyabou/literature-notes` until task 1 is merged.
 
 **Files:** `docs/report/1_introduction.md`
 **Done when:** a complete draft that someone outside the team could follow, with references.
@@ -184,7 +190,7 @@ Include one diagram of the pipeline (a mermaid block renders on GitHub).
 
 **Time:** 4-6 hours · **Coding:** none
 
-Ten to twelve slides that tell the story: the problem; the data; the first models and why they failed (5-second windows were mostly silence); the whole-well and paired models; the results (development, then KCL batch 3, then the other lab); the disease classification and the responses to stimulation (`docs/figures/mossink_disease.png`, `stimulation.png`); what it means; the web app. Use the figures in `docs/figures/` as they are. Google Slides or PowerPoint is fine; the outline goes in the repo.
+Ten to twelve slides that tell the story: the problem; the data; the first models and why they failed (5-second windows were mostly silence); the whole-well and paired models; the results (development, then KCL batch 3, then the two other labs, and why the network fails in one of them: `pairs_overview.png`, `network_activity_range.png`); the disease classification and the responses to stimulation (`docs/figures/mossink_disease.png`, `stimulation.png`); what it means; the web app. Use the figures in `docs/figures/` as they are. Google Slides or PowerPoint is fine; the outline goes in the repo.
 
 **Files:** `docs/presentation_outline.md` (slide-by-slide outline, plus a link to the slides)
 **Done when:** the outline and the slides exist, and the team has done one run-through.
@@ -198,7 +204,8 @@ Ten to twelve slides that tell the story: the problem; the data; the first model
 Sketch each screen (a photo of paper sketches, Figma, or a text wireframe) and write its exact on-screen wording:
 1. Upload one recording and see its activity metrics
 2. Upload two recordings of the same culture and see which one is older, and how sure the model is
-3. A warning when a recording doesn't look like the data the model was trained on. We know the model fails on another lab's organoids, so the app has to say so.
+3. A warning when a recording doesn't look like the data the model was trained on. The clearest case: more than about 16 spikes/s on 16 electrodes (1 spike/s per electrode), where the network breaks down. The app should also always say that the answer assumes activity is still rising with age; where it falls (DANDI:001872) the model is wrong.
+   Don't show the model's confidence as reliable for recordings from another lab: in DANDI:001872 its most confident answers were the most wrong.
 4. The "research use only" notice
 
 The wording matters as much as the layout: plain language about what the model can and can't do. Disease classification only works as "patient line vs control", not for naming the disease, so ask Guri before designing a screen for it. Responses to stimulation are already in the `/analyze` result (`docs/api.md`): add them to screen 1.
@@ -217,7 +224,7 @@ Reproduce three development results on your own computer, so the report can say 
 2. `python -m src.training.pairs_kcl --methods logreg` should give pair accuracy **0.775**
 3. `python -m src.training.mossink_disease --methods logreg` should give balanced accuracy **0.646** (since 2026-11-23 the code also drops 4 near-duplicate wells; the 0.644 in the log was computed with them)
 
-Ask Guri for the processed-data bundle and follow "Training on another machine" in `NOTES.md`. **Never use `--final-test`, and don't run anything on DANDI:001872.**
+Ask Guri for the processed-data bundle and follow "Training on another machine" in `NOTES.md`. Install `requirements-lock.txt` instead of `requirements.txt`: it has the exact versions behind our numbers. **Never use `--final-test`, and don't run anything on DANDI:001872 or Trujillo.**
 
 **Files:** `docs/reproduction.md` (your computer, Python version, the exact commands, the numbers you got)
 **Done when:** all three numbers are reproduced, or any difference is explained.
@@ -228,7 +235,9 @@ Ask Guri for the processed-data bundle and follow "Training on another machine" 
 
 **Time:** 3-5 hours · **Coding:** none
 
-A second cross-lab test needs the same cultures recorded at several known ages, from a lab we haven't used. Find researchers who publish that kind of recording and prepare requests.
+**Status (2026-12-27):** optional, as task 7. We have two other labs now; new data would let us confirm what we learned from them, or test the disease task on more patient lines.
+
+We need the same cultures recorded at several known ages, or several patient lines per disease, from a lab we haven't used. Find researchers who publish that kind of recording and prepare requests.
 
 1. Search for papers with repeated MEA recordings of brain organoids or stem-cell-derived neurons at several ages (Google Scholar or PubMed: "organoid MEA longitudinal", "neuronal maturation multi-electrode array", "days in vitro MEA development").
 2. For each lab, note the paper, the corresponding author, what they recorded (cultures, ages, number of recordings, hardware) and whether the data is already public.
@@ -247,14 +256,14 @@ A second cross-lab test needs the same cultures recorded at several known ages, 
 
 Write the results section in plain words, using the figures in `docs/figures/` and their captions (`docs/figures/README.md`):
 - **Development:** why the first networks failed (5-second windows were mostly silence), the whole-well model, and why we moved to "which recording is older"
-- **Final test on KCL batch 3:** the main model against the baseline, with intervals
+- **Final test on KCL batch 3:** the main model against the baseline, with intervals; and that "more spikes = older" alone is at chance there (0.499), so the models use more than the amount of activity
 - **Single-recording age** on batch 3
 - **Another lab (DANDI:001872):** nothing transfers, and why ("more spikes = older" reverses after day 57)
 - **A second lab (Trujillo et al. 2019, 2026-11-24):** the features transfer (0.89), the network alone fails (0.25) and why (activity levels it never saw; 0.73 after thinning, `network_activity_range.png`); and confidence across labs (`new_lab_trujillo.png`, `confidence_across_labs.png`)
 - **Disease classification:** development vs final test, and why the two diseases get swapped (`docs/experiments.md`, 2026-11-18); the post-hoc check without the noBDNF wells and the burst-measure experiment (exploratory, "Mossink: burst measures")
-- **Responses to stimulation:** what the app reports, and the benchmark (spike count vs network)
+- **Responses to stimulation:** what the app reports, the benchmark (spike count vs network), and the improved response rule (false alarms 7-8% -> 4%, same hits; 2026-12-27)
 
-**Read first:** `docs/experiments.md` (2026-10-22 notes, "Review, 2026-11-23", the Trujillo results), `docs/eval_report.md`
+**Read first:** `docs/experiments.md` (2026-10-22 notes, "Review, 2026-11-23", the Trujillo results, "Second review, 2026-12-27"), `docs/eval_report.md`
 **Files:** `docs/report/3_results.md`
 **Done when:** a complete draft, every number with its source, and Guri has checked it.
 
@@ -269,7 +278,7 @@ What the results mean and what they don't:
 - silent recordings, which limit every method
 - batch and cell-line effects (the KOLF line was near chance on batch 3)
 - for the disease task: the KS lines were recorded on their own plates, so plate effects may mix with disease effects; same-person control clones and the undocumented noBDNF wells; in development the failing lines look like controls rather than the other disease (`docs/review/kleefstra_melas_notes.md`, burst-measure results)
-- what the review found and how it was handled (`docs/experiments.md`, "Review, 2026-11-23"): no leak changes a result; the reported success rule was the conservative one
+- what the review found and how it was handled (`docs/experiments.md`, "Review, 2026-11-23" and "Second review, 2026-12-27"): no leak changes a result; the reported success rule was the conservative one; our first explanation of the Trujillo result was wrong and was corrected
 - what a lab would need to provide for the model to be useful to them (task 24)
 - how we kept results honest: plans written before running, every result logged, final tests run once, every configuration counted
 
@@ -282,11 +291,12 @@ What the results mean and what they don't:
 
 **Time:** 2-4 hours · **Coding:** none
 
-Guri is building an app feature that detects and measures how organoids respond to electrical stimulation. Find 3-5 papers that stimulate organoids or cultures on MEAs (the DANDI:001336 paper is a good start) and summarize how they measure a response:
+The app already detects and measures how organoids respond to electrical stimulation (`docs/api.md`, the `stimulation` field). The report has to show that our way of measuring it is a normal one. Find 3-5 papers that stimulate organoids or cultures on MEAs (the DANDI:001336 paper is a good start) and summarize how they measure a response:
 - the time window after a pulse they count spikes in, and what they compare it with
 - the measures they report (response probability, latency, number of evoked spikes, how the response grows with current)
 - how they handle the stimulation artifact
 - any standard terms (peri-stimulus time histogram, evoked response, dose-response curve)
+- how our choices compare: 50-500 ms after the pulse, 5 baseline windows, p < 0.01
 
 **Files:** `docs/stimulation_methods.md`
 **Done when:** at least three papers summarized, with a short list of the measures most of them use.
@@ -316,7 +326,7 @@ These keep a result real. With few test folds, trying many variants will eventua
 1. **Write the experiment down before running it**: a note in `docs/experiments.md` saying what changes and what you expect.
 2. **Log every run, including failures.** Never delete a bad result.
 3. **Three seeds**, compared against the baseline on the same data.
-4. **Held-out data is scored once, at the end, and all of it has now been used:** KCL batch 3, DANDI:001872, and Mossink lines Control10, KS4 and MELAS3. DANDI:001336 organoid SO1 stays held out (it has no stimulus channel, so its stimulation check couldn't run). Never train, tune or pretrain on any of them. Exception to know about: the multi-dataset encoders (`enc_multi_*.pt`) were pretrained on Mossink wells including MELAS3, and validated on Control10 and KS4, so they must never be used for the Mossink disease task (`mossink_disease.py` refuses them; it uses `spike_encoder.pt`).
+4. **Held-out data is scored once, at the end, and all of it has now been used:** KCL batch 3, DANDI:001872, Trujillo et al. 2019, and Mossink lines Control10, KS4 and MELAS3. New ideas can only be judged on development data and are called exploratory. DANDI:001336 organoid SO1 stays held out (it has no stimulus channel, so its stimulation check couldn't run). Never train, tune or pretrain on any of them. Exception to know about: the multi-dataset encoders (`enc_multi_*.pt`) were pretrained on Mossink wells including MELAS3, and validated on Control10 and KS4, so they must never be used for the Mossink disease task (`mossink_disease.py` refuses them; it uses `spike_encoder.pt`).
 5. Keep a count of how many variants were tried; the final report states it.
 
 ---
@@ -339,5 +349,10 @@ These keep a result real. With few test folds, trying many variants will eventua
 | 15 | Paired model and final tests | Guri | `docs/experiments.md`, 2026-10-17 and 10-22; `docs/eval_report.md` |
 | - | Disease classification (Mossink et al. 2021) and its final test | Guri | `docs/experiments.md`, 2026-11-18; `src/training/mossink_disease.py` |
 | - | Responses to stimulation: analysis, benchmark, API | Guri | `docs/experiments.md`, 2026-11-18; `src/analysis/stim_response.py`; `docs/api.md` |
+| - | Leakage audit, numbers check, dataset search, literature notes on Kleefstra/MELAS | Guri | `docs/review/` |
+| - | Second cross-lab test (Trujillo et al. 2019) | Guri | `docs/experiments.md`, 2026-11-23/24; `src/training/new_lab.py` |
+| - | Burst measures for the disease task (valid, no gain) | Guri | `docs/experiments.md`, 2026-11-23; `src/analysis/bursts.py` |
+| - | Report figures (10) | Guri | `docs/figures/` |
+| - | Second review: why the network fails on Trujillo, better response rule | Guri | `docs/experiments.md`, 2026-12-27 |
 
 Dropped: task 12 (pretraining for long timescales), not planned before the final report.
